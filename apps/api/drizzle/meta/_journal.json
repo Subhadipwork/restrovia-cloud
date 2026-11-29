@@ -225,6 +225,13 @@
       "when": 1795538718779,
       "tag": "0031_addon_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795928437658,
+      "tag": "0032_pos_backup_files",
+      "breakpoints": true
     }
   ]
 }

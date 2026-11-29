@@ -5,6 +5,8 @@
 #   BACKUP_DIR         local folder for backups (default: ./backups)
 #   BACKUP_REMOTE      optional rclone destination, e.g. "b2:restrovia-backups"
 #   KEEP_DAYS          how long to keep local backups (default: 30)
+#   POS_BACKUP_DIR     optional: the API's BACKUP_STORAGE_DIR (café backup files)
+#   POS_BACKUP_REMOTE  rclone destination for those files; use a crypt remote, they are plain SQLite
 set -euo pipefail
 
 : "${DATABASE_URL:?DATABASE_URL is not set}"
@@ -28,3 +30,13 @@ if [[ -n "${BACKUP_REMOTE:-}" ]]; then
 fi
 
 find "$BACKUP_DIR" -name 'restrovia-cloud-*.dump.enc' -mtime "+$KEEP_DAYS" -print -delete
+
+if [[ -n "${POS_BACKUP_DIR:-}" ]]; then
+  if [[ -n "${POS_BACKUP_REMOTE:-}" ]]; then
+    # Mirrors the folder, so files the API removed by retention go from the copy too.
+    rclone sync "$POS_BACKUP_DIR" "$POS_BACKUP_REMOTE" --exclude '*.part'
+    echo "Café backup files synced to $POS_BACKUP_REMOTE"
+  else
+    echo "Warning: POS_BACKUP_REMOTE is not set; café backup files exist only on this server" >&2
+  fi
+fi

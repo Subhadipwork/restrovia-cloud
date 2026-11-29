@@ -15,10 +15,30 @@ export type StoreActivation = (typeof STORE_ACTIVATIONS)[number];
 export const DEFAULT_STORE_TIMEZONE = 'Asia/Kolkata';
 
 /** Where a POS backup was written, and how it ended; reported by the POS as `backup.*` events. */
-export const BACKUP_DESTINATIONS = ['local', 'google_drive', 'other'] as const;
+export const BACKUP_DESTINATIONS = ['local', 'google_drive', 'restrovia_cloud', 'other'] as const;
 export type BackupDestination = (typeof BACKUP_DESTINATIONS)[number];
 export const BACKUP_STATUSES = ['success', 'failed'] as const;
 export type BackupStatus = (typeof BACKUP_STATUSES)[number];
+
+/** Backup files a POS uploads to Restrovia Cloud, copying the Google Drive backup flow. */
+export const POS_BACKUP_KINDS = ['automatic', 'manual'] as const;
+export type PosBackupKind = (typeof POS_BACKUP_KINDS)[number];
+export const POS_BACKUP_FILE_STATUSES = ['uploading', 'ready', 'failed'] as const;
+export type PosBackupFileStatus = (typeof POS_BACKUP_FILE_STATUSES)[number];
+/** The POS Google Drive backup's `flo_payload_version`: a full plain SQLite snapshot. */
+export const POS_BACKUP_PAYLOAD_VERSIONS = ['sqlite-full-v1'] as const;
+export type PosBackupPayloadVersion = (typeof POS_BACKUP_PAYLOAD_VERSIONS)[number];
+
+export const CLOUD_BACKUP = {
+  /** Every part but the last is exactly this size; under the 5 MB request limit in Caddy. */
+  partBytes: 4 * 1024 * 1024,
+  maxFileBytes: 2 * 1024 ** 3,
+  maxStoreBytes: 30 * 1024 ** 3,
+  /** Newest ready files kept per POS install, for each kind. */
+  keepPerDevice: 7,
+  /** An upload with no new part for this long is dropped. */
+  staleUploadHours: 24,
+} as const;
 
 export const OWNER_STATUSES = ['active', 'disabled'] as const;
 export type OwnerStatus = (typeof OWNER_STATUSES)[number];
@@ -261,6 +281,7 @@ export const LICENCE_FEATURES = [
   'table_qr',
   'online_ordering',
   'cloud_kds',
+  'cloud_backup',
 ] as const;
 export type LicenceFeature = (typeof LICENCE_FEATURES)[number];
 

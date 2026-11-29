@@ -42,6 +42,7 @@ const PERIODS_PREVIEW = 10;
 const BACKUP_DESTINATIONS: Record<string, string> = {
   local: 'This computer',
   google_drive: 'Google Drive',
+  restrovia_cloud: 'Restrovia Cloud',
   other: 'Other'
 };
 

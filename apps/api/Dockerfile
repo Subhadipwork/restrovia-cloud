@@ -21,6 +21,8 @@ COPY --from=build /app/apps/api/package.json apps/api/
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY --from=build /app/apps/api/drizzle apps/api/drizzle
 WORKDIR /app/apps/api
+# A new named volume copies this folder's owner, so the API can write café backups.
+RUN mkdir -p /data/pos-backups && chown node:node /data/pos-backups
 USER node
 EXPOSE 4000
 # Migrations only add; they run before every start so a deploy never serves an old schema.
