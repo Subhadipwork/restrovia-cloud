@@ -8,6 +8,8 @@ out/
 .env.*
 !.env.example
 backups/
+# Café backup files in development (BACKUP_STORAGE_DIR default)
+apps/api/data/
 .DS_Store
 .vscode/
 

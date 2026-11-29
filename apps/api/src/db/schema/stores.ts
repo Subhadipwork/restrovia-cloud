@@ -22,6 +22,9 @@ import {
   BACKUP_STATUSES,
   DEFAULT_POS_FEATURES,
   DEFAULT_STORE_TIMEZONE,
+  POS_BACKUP_FILE_STATUSES,
+  POS_BACKUP_KINDS,
+  POS_BACKUP_PAYLOAD_VERSIONS,
   STORE_ACTIVATIONS,
   STORE_STATUSES,
 } from '@restrovia/shared';
@@ -205,6 +208,51 @@ export const posBackups = pgTable(
     check('pos_backups_status_check', oneOf(t.status, BACKUP_STATUSES)),
     uniqueIndex('pos_backups_device_event_key').on(t.deviceId, t.eventId),
     index('pos_backups_store_occurred_idx').on(t.storeId, t.occurredAt),
+  ],
+);
+
+/**
+ * Database backup files a POS uploads to Restrovia Cloud. The columns carry the same metadata the
+ * POS writes as `appProperties` on its Google Drive backups; the file lives under
+ * BACKUP_STORAGE_DIR at `storage_path`.
+ */
+export const posBackupFiles = pgTable(
+  'pos_backup_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    storeId: uuid('store_id')
+      .notNull()
+      .references(() => stores.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => posDevices.id, { onDelete: 'cascade' }),
+    installationId: text('installation_id').notNull(),
+    runId: uuid('run_id').notNull(),
+    kind: text('kind').notNull(),
+    payloadVersion: text('payload_version').notNull(),
+    status: text('status').notNull().default('uploading'),
+    fileName: text('file_name').notNull(),
+    byteCount: bigint('byte_count', { mode: 'number' }).notNull(),
+    sha256: text('sha256').notNull(),
+    schemaVersion: integer('schema_version').notNull(),
+    appVersion: text('app_version').notNull(),
+    backupCreatedAt: tstz('backup_created_at').notNull(),
+    partsReceived: integer('parts_received').notNull().default(0),
+    /** Relative to BACKUP_STORAGE_DIR, so the folder can move without rewriting rows. */
+    storagePath: text('storage_path').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    completedAt: tstz('completed_at'),
+  },
+  (t) => [
+    check('pos_backup_files_kind_check', oneOf(t.kind, POS_BACKUP_KINDS)),
+    check('pos_backup_files_status_check', oneOf(t.status, POS_BACKUP_FILE_STATUSES)),
+    check('pos_backup_files_payload_check', oneOf(t.payloadVersion, POS_BACKUP_PAYLOAD_VERSIONS)),
+    check('pos_backup_files_byte_count_check', sql`${t.byteCount} > 0`),
+    check('pos_backup_files_sha256_check', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+    uniqueIndex('pos_backup_files_device_run_key').on(t.deviceId, t.runId),
+    index('pos_backup_files_store_created_idx').on(t.storeId, t.status, t.backupCreatedAt),
+    index('pos_backup_files_status_updated_idx').on(t.status, t.updatedAt),
   ],
 );
 

@@ -210,6 +210,10 @@ BACKUP_PASSPHRASE=<a long passphrase, also in your password manager>
 BACKUP_DIR=/var/backups/restrovia
 # Optional, after setting up rclone (https://rclone.org): copy every backup off the server.
 # BACKUP_REMOTE=b2:restrovia-backups
+# Café backup files: the api container's pos_backups volume, found with
+#   docker volume inspect --format '{{ .Mountpoint }}' <project>_pos_backups
+# POS_BACKUP_DIR=/var/lib/docker/volumes/<project>_pos_backups/_data
+# POS_BACKUP_REMOTE=b2crypt:pos-backups   # an rclone crypt remote: café files are plain SQLite
 ```
 
 Run it once by hand, then every night at 02:15 server time:
@@ -220,7 +224,8 @@ echo '15 2 * * * root set -a; . /etc/restrovia-backup.env; /opt/restrovia-cloud/
   | sudo tee /etc/cron.d/restrovia-backup
 ```
 
-A backup on the same server is lost with the server: set `BACKUP_REMOTE`. Test a restore every
+A backup on the same server is lost with the server: set `BACKUP_REMOTE`, and `POS_BACKUP_REMOTE`
+for café backups (an rclone [crypt](https://rclone.org/crypt/) remote). Test a restore every
 month into a scratch database (`ops/restore.sh` refuses a database that has tables):
 
 ```bash

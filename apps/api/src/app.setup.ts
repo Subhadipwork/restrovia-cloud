@@ -8,6 +8,8 @@ export function configureApp(app: NestExpressApplication): NestExpressApplicatio
   // A full batch of 50 order snapshots can pass the 100 kB default. A rejected batch would be
   // retried forever by the POS, so allow plenty; Caddy enforces the same limit.
   app.useBodyParser('json', { limit: '5mb' });
+  // Backup file parts (4 MiB each); rawBody still feeds the POS signature check.
+  app.useBodyParser('raw', { type: 'application/octet-stream', limit: '5mb' });
   app.get(PosRelayService).attach(app.getHttpServer());
   app.enableShutdownHooks();
   return app;
