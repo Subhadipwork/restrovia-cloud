@@ -23,6 +23,8 @@ export const envSchema = z.object({
   /** Address to listen on; 127.0.0.1 when Caddy runs on the same machine. */
   HOST: z.string().min(1).default('0.0.0.0'),
   DATABASE_URL: z.string().min(1),
+  /** Folder for POS database backup files (Restrovia Cloud backup); relative to the API's folder. */
+  BACKUP_STORAGE_DIR: z.string().min(1).default('data/pos-backups'),
   MASTER_KEY: masterKey,
   /** Without it the licence endpoint answers 503, and POS installs with licensing on can't renew. */
   LICENCE_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), licenceKey.optional()),

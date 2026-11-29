@@ -21,6 +21,7 @@ Server layout, owned by `deploy`:
   cloud/                 this repository, on the production branch
   env/cloud.env          settings (chmod 600)
   backups/pre-deploy/    database dump taken before each deploy's migrations (last 5)
+  pos-backups/           café database backups uploaded by Restrovia POS (chmod 700)
   updates/               POS update files
   .cloud-last-release    last commit that passed its health checks
 ```
@@ -39,7 +40,7 @@ caddy version
 
 ```bash
 install -d -o deploy -g deploy -m 755 /srv/restrovia /srv/restrovia/updates
-install -d -o deploy -g deploy -m 700 /srv/restrovia/env /srv/restrovia/backups
+install -d -o deploy -g deploy -m 700 /srv/restrovia/env /srv/restrovia/backups /srv/restrovia/pos-backups
 sudo -u deploy git clone -b production https://github.com/Subhadipwork/restrovia-cloud.git /srv/restrovia/cloud
 ```
 
@@ -110,6 +111,7 @@ Create `/srv/restrovia/env/cloud.env` as `deploy` (`chmod 600`). PM2 passes it t
 
 ```bash
 DATABASE_URL=postgres://restrovia:<password>@127.0.0.1:5432/restrovia_cloud
+BACKUP_STORAGE_DIR=/srv/restrovia/pos-backups
 # openssl rand -base64 32. Encrypts POS API keys; losing it breaks every POS.
 MASTER_KEY=
 LICENCE_SIGNING_KEY=
@@ -228,6 +230,8 @@ DATABASE_URL=postgres://restrovia:<password>@127.0.0.1:5432/restrovia_cloud
 BACKUP_PASSPHRASE=<a long passphrase, also in your password manager>
 BACKUP_DIR=/srv/restrovia/backups
 # BACKUP_REMOTE=r2:restrovia-backups   # after setting up rclone: a copy off the server
+POS_BACKUP_DIR=/srv/restrovia/pos-backups
+# POS_BACKUP_REMOTE=r2crypt:pos-backups  # an rclone crypt remote: café files are plain SQLite
 ```
 
 Run it every night at 02:15:
@@ -237,7 +241,8 @@ echo '15 2 * * * root set -a; . /etc/restrovia-backup.env; /srv/restrovia/cloud/
 ```
 
 A backup on the same server is lost with the server: set `BACKUP_REMOTE`, and test a restore into a
-scratch database every month.
+scratch database every month. The same goes for café backups: set `POS_BACKUP_REMOTE` to an rclone
+[crypt](https://rclone.org/crypt/) remote, so the copy off the server is encrypted.
 
 ## 7. POS update files
 

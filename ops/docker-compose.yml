@@ -28,6 +28,7 @@ services:
       NODE_ENV: production
       PORT: 4000
       DATABASE_URL: postgres://restrovia:${POSTGRES_PASSWORD}@postgres:5432/restrovia_cloud
+      BACKUP_STORAGE_DIR: /data/pos-backups
       MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY}
       LICENCE_SIGNING_KEY: ${LICENCE_SIGNING_KEY:?set LICENCE_SIGNING_KEY}
       LICENCE_KEY_ID: ${LICENCE_KEY_ID:-k1}
@@ -41,6 +42,8 @@ services:
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_LEAD_OFFER_TEMPLATE: ${WHATSAPP_LEAD_OFFER_TEMPLATE:-restrovia_lead_offer}
       WHATSAPP_LEAD_OFFER_IMAGE_URL: ${WHATSAPP_LEAD_OFFER_IMAGE_URL:-}
+    volumes:
+      - pos_backups:/data/pos-backups
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,3 +90,5 @@ services:
 volumes:
   pgdata:
   caddy_data:
+  # Café database backups (Restrovia Cloud backup); ops/backup.sh copies them off the server.
+  pos_backups:

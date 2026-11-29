@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { PosAddonsService } from '../addons/pos-addons.service.js';
+import { BackupStorageService } from '../pos-backups/backup-storage.service.js';
+import { PosBackupsController } from '../pos-backups/pos-backups.controller.js';
+import { PosBackupsService } from '../pos-backups/pos-backups.service.js';
 import { PosMarketplaceController } from './pos-marketplace.controller.js';
 import { CommandsService } from '../commands/commands.service.js';
 import { IngestService } from '../ingest/ingest.service.js';
@@ -19,7 +22,12 @@ import { StoreEmailService } from './store-email.service.js';
 import { SupportService } from './support.service.js';
 
 @Module({
-  controllers: [PosController, PosMarketplaceController, StoreEmailController],
+  controllers: [
+    PosController,
+    PosMarketplaceController,
+    PosBackupsController,
+    StoreEmailController,
+  ],
   providers: [
     PosAddonsService,
     PosSignatureVerifier,
@@ -38,6 +46,8 @@ import { SupportService } from './support.service.js';
     StoreEmailService,
     DeviceMoveService,
     DeviceLinkService,
+    BackupStorageService,
+    PosBackupsService,
   ],
   exports: [
     PosAddonsService,
@@ -48,6 +58,7 @@ import { SupportService } from './support.service.js';
     PairingService,
     DeviceMoveService,
     DeviceLinkService,
+    PosBackupsService,
   ],
 })
 export class PosModule {}
