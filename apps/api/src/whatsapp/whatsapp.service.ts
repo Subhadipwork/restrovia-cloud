@@ -13,6 +13,8 @@ export type WhatsAppTemplateMessage = {
   language: string;
   headerImageUrl?: string;
   body: string[];
+  /** One-time code for an Authentication template's copy-code button. */
+  copyCode?: string;
 };
 
 /** Sends approved templates through the WhatsApp Cloud API, or keeps them in memory (`outbox`). */
@@ -49,6 +51,14 @@ export class WhatsAppService {
       components.push({
         type: 'body',
         parameters: message.body.map((text) => ({ type: 'text', text })),
+      });
+    }
+    if (message.copyCode) {
+      components.push({
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: message.copyCode }],
       });
     }
     const res = await fetch(`${GRAPH_URL}/${this.phoneNumberId}/messages`, {

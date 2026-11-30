@@ -54,7 +54,17 @@ export const publicLeadSchema = z.object({
       Object.fromEntries(UTM_KEYS.flatMap((k) => (utm?.[k] ? [[k, utm[k]!]] : []))),
     ),
   consent: z.literal(true, { error: 'consent is required' }),
+  /** The WhatsApp code from /api/public/leads/code; a lead without one is kept but not verified. */
+  code: z
+    .string()
+    .regex(/^\d{6}$/, 'enter the 6 digit code')
+    .optional(),
   /** Honeypot: people never see this field, so anything in it is a bot. */
+  website: z.string().optional(),
+});
+
+export const phoneCodeSchema = z.object({
+  phone: z.string().max(30),
   website: z.string().optional(),
 });
 

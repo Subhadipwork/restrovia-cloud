@@ -173,6 +173,9 @@ const OPEN = sql`${leads.stage} not in ('won', 'lost')`;
 const offset = (p: Page) => (p.page - 1) * p.perPage;
 const likeTerm = (s: string) => `%${s.replace(/[%_\\]/g, '\\$&')}%`;
 const notDeleted = isNull(leads.deletedAt);
+const VERIFIED_TAG = 'whatsapp-verified';
+const VERIFIED_NOTE = 'Verified this phone number with a WhatsApp code.';
+const withVerifiedTag = sql`case when ${VERIFIED_TAG} = any(${leads.tags}) then ${leads.tags} else array_append(${leads.tags}, ${VERIFIED_TAG}) end`;
 
 /** Start of today and of the day after, in IST, where Restrovia's sales team works. */
 function istDayBounds(now = new Date()): { start: Date; end: Date } {
@@ -407,7 +410,11 @@ export class LeadsService {
    * A website enquiry. It stays unassigned until someone in sales picks it up. A phone number that
    * already belongs to an open lead adds a note to that lead and makes it hot, not a duplicate.
    */
-  async captureWebsite(input: PublicLead, ip: string | null) {
+  async captureWebsite(
+    input: PublicLead,
+    ip: string | null,
+    { phoneVerified }: { phoneVerified: boolean } = { phoneVerified: false },
+  ) {
     return this.db.transaction(async (tx) => {
       const now = new Date();
       const note = [input.message].filter(Boolean).join('\n');
@@ -427,12 +434,19 @@ export class LeadsService {
           leadId: existing.id,
           adminId: null,
           type: 'note',
-          body: ['Submitted the website form again.', note].filter(Boolean).join('\n\n'),
+          body: ['Submitted the website form again.', phoneVerified && VERIFIED_NOTE, note]
+            .filter(Boolean)
+            .join('\n\n'),
           occurredAt: now,
         });
         await tx
           .update(leads)
-          .set({ temperature: 'hot', lastActivityAt: now, updatedAt: now })
+          .set({
+            temperature: 'hot',
+            lastActivityAt: now,
+            updatedAt: now,
+            ...(phoneVerified ? { tags: withVerifiedTag } : {}),
+          })
           .where(eq(leads.id, existing.id));
         return { id: existing.id, repeat: true };
       }
@@ -448,6 +462,7 @@ export class LeadsService {
           source: 'website',
           sourceDetail: 'Website contact form',
           utm: input.utm,
+          tags: phoneVerified ? [VERIFIED_TAG] : [],
           consentAt: now,
           lastActivityAt: now,
         })
@@ -460,8 +475,27 @@ export class LeadsService {
           meta: { source: 'website' },
           occurredAt: now,
         },
+        ...(phoneVerified
+          ? [
+              {
+                leadId: lead!.id,
+                adminId: null,
+                type: 'note' as const,
+                body: VERIFIED_NOTE,
+                occurredAt: now,
+              },
+            ]
+          : []),
         ...(note
-          ? [{ leadId: lead!.id, adminId: null, type: 'note' as const, body: note, occurredAt: now }]
+          ? [
+              {
+                leadId: lead!.id,
+                adminId: null,
+                type: 'note' as const,
+                body: note,
+                occurredAt: now,
+              },
+            ]
           : []),
       ]);
       await writeAudit(tx, {

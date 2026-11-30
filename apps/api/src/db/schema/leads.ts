@@ -188,3 +188,15 @@ export const leadPhotos = pgTable(
     index('lead_photos_lead_idx').on(t.leadId, t.createdAt),
   ],
 );
+
+/** The latest WhatsApp code sent to prove a website visitor owns the phone number they typed. */
+export const leadPhoneCodes = pgTable('lead_phone_codes', {
+  phoneE164: text('phone_e164').primaryKey(),
+  codeHash: bytea('code_hash').notNull(),
+  expiresAt: tstz('expires_at').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  sentAt: tstz('sent_at').notNull(),
+  /** Codes sent since `windowStartedAt`; caps how many messages one number can be sent. */
+  sentCount: integer('sent_count').notNull().default(1),
+  windowStartedAt: tstz('window_started_at').notNull(),
+});
