@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   HttpCode,
@@ -18,8 +19,9 @@ import { EmailService } from '../email/email.service.js';
 import { message } from '../owner/owner-emails.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LeadOfferService } from './lead-offer.service.js';
+import { LeadPhoneCodeService } from './lead-phone-code.service.js';
 import { LeadsService } from './leads.service.js';
-import { publicLeadSchema, type PublicLead } from './public-lead-schema.js';
+import { phoneCodeSchema, publicLeadSchema, type PublicLead } from './public-lead-schema.js';
 
 const MINUTE = 60_000;
 const MAX_BODY_BYTES = 4096;
@@ -37,6 +39,7 @@ export class PublicLeadsController {
     private readonly leads: LeadsService,
     private readonly email: EmailService,
     private readonly offer: LeadOfferService,
+    private readonly codes: LeadPhoneCodeService,
     config: ConfigService<Env, true>,
   ) {
     this.origins = new Set(
@@ -57,7 +60,7 @@ export class PublicLeadsController {
     if (origin && this.origins.has(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
   }
 
-  @Options('leads')
+  @Options(['leads', 'leads/code'])
   @HttpCode(204)
   preflight(@Req() req: Request, @Res({ passthrough: true }) res: Response): void {
     this.cors(req, res);
@@ -84,9 +87,32 @@ export class PublicLeadsController {
       if ((raw as { website: string }).website.trim()) return { ok: true };
     }
     const input = new ZodPipe(publicLeadSchema).transform(raw);
-    const { id, repeat } = await this.leads.captureWebsite(input, req.ip ?? null);
+    if (input.code) {
+      const result = await this.codes.check(input.phone, input.code);
+      if (result !== 'ok') throw new BadRequestException({ error: result });
+    }
+    const { id, repeat } = await this.leads.captureWebsite(input, req.ip ?? null, {
+      phoneVerified: Boolean(input.code),
+    });
     this.notify(input, id, repeat);
     if (!repeat) this.offer.queue(id);
+    return { ok: true };
+  }
+
+  /** Sends a WhatsApp code to the number on the form, to be returned with the form as `code`. */
+  @Post('leads/code')
+  @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: limit(10), ttl: 10 * MINUTE } })
+  async sendCode(
+    @Body() raw: unknown,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ ok: true }> {
+    this.cors(req, res);
+    const { phone, website } = new ZodPipe(phoneCodeSchema).transform(raw);
+    if (website?.trim()) return { ok: true };
+    await this.codes.send(phone);
     return { ok: true };
   }
 
