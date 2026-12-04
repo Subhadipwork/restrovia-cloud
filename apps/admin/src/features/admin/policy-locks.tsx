@@ -20,7 +20,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea';
 import { useCan } from '@/features/auth/use-admin';
 import { errorMessage } from '@/lib/api-client';
-import { formatDay } from '@/lib/display';
+import { formatDateTime } from '@/lib/display';
 import {
   type Plan,
   type PlanLock,
@@ -35,17 +35,35 @@ const LABEL = new Map<string, string>(POLICY_LOCKS.map((l) => [l.key, l.label]))
 const MODE_LABEL = { hidden: 'Hidden', read_only: 'Read-only' } as const;
 const label = (key: string) => LABEL.get(key) ?? key;
 
+const HOUR = 3_600_000;
+type Until = '' | '1h' | '4h' | 'today' | 'date';
+
+/** When a lock or unlock ends, from the duration picked in the dialog. */
+function endsAt(until: Until, endsOn: string): string | undefined {
+  if (until === '1h') return new Date(Date.now() + HOUR).toISOString();
+  if (until === '4h') return new Date(Date.now() + 4 * HOUR).toISOString();
+  if (until === 'today') {
+    const end = new Date();
+    end.setHours(23, 59, 59, 0);
+    return end.toISOString();
+  }
+  if (until === 'date' && endsOn) return new Date(`${endsOn}T23:59:59`).toISOString();
+  return undefined;
+}
+
 function AddLockDialog({ data, onClose }: { data: StoreDetail; onClose: () => void }) {
   const change = useStoreLockChange(data.store.id);
   const [key, setKey] = useState<string>(POLICY_LOCKS[0].key);
   const [effect, setEffect] = useState<'lock' | 'unlock'>('lock');
   const [mode, setMode] = useState<'hidden' | 'read_only'>('read_only');
   const [deviceId, setDeviceId] = useState('');
+  const [until, setUntil] = useState<Until>('');
   const [endsOn, setEndsOn] = useState('');
   const [reason, setReason] = useState('');
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    const ends = endsAt(until, endsOn);
     change.mutate(
       {
         kind: 'add',
@@ -54,13 +72,13 @@ function AddLockDialog({ data, onClose }: { data: StoreDetail; onClose: () => vo
           mode,
           effect,
           reason,
-          ...(endsOn && { ends_at: new Date(`${endsOn}T23:59:59`).toISOString() }),
+          ...(ends && { ends_at: ends }),
           ...(effect === 'lock' && deviceId && { pos_device_id: deviceId })
         }
       },
       {
         onSuccess: () => {
-          toast.success(effect === 'unlock' ? 'Plan lock lifted for this store' : 'Lock added');
+          toast.success(effect === 'unlock' ? 'Lock lifted for this store' : 'Lock added');
           onClose();
         },
         onError: (err) => toast.error(errorMessage(err))
@@ -105,7 +123,7 @@ function AddLockDialog({ data, onClose }: { data: StoreDetail; onClose: () => vo
                 onChange={(e) => setEffect(e.target.value as 'lock' | 'unlock')}
               >
                 <NativeSelectOption value='lock'>Lock</NativeSelectOption>
-                <NativeSelectOption value='unlock'>Lift the plan’s lock</NativeSelectOption>
+                <NativeSelectOption value='unlock'>Lift a plan or store lock</NativeSelectOption>
               </NativeSelect>
             </div>
             <div className='flex flex-col gap-2'>
@@ -141,13 +159,29 @@ function AddLockDialog({ data, onClose }: { data: StoreDetail; onClose: () => vo
               </NativeSelect>
             </div>
             <div className='flex flex-col gap-2'>
-              <Label htmlFor='lock-ends'>Until (optional)</Label>
-              <Input
-                id='lock-ends'
-                type='date'
-                value={endsOn}
-                onChange={(e) => setEndsOn(e.target.value)}
-              />
+              <Label htmlFor='lock-until'>Until</Label>
+              <NativeSelect
+                id='lock-until'
+                className='w-full'
+                value={until}
+                onChange={(e) => setUntil(e.target.value as Until)}
+              >
+                <NativeSelectOption value=''>No end</NativeSelectOption>
+                <NativeSelectOption value='1h'>1 hour from now</NativeSelectOption>
+                <NativeSelectOption value='4h'>4 hours from now</NativeSelectOption>
+                <NativeSelectOption value='today'>End of today</NativeSelectOption>
+                <NativeSelectOption value='date'>End of a date…</NativeSelectOption>
+              </NativeSelect>
+              {until === 'date' && (
+                <Input
+                  id='lock-ends'
+                  type='date'
+                  aria-label='Last day'
+                  required
+                  value={endsOn}
+                  onChange={(e) => setEndsOn(e.target.value)}
+                />
+              )}
             </div>
           </div>
           <div className='flex flex-col gap-2'>
@@ -182,6 +216,39 @@ export function StoreLocksCard({ data }: { data: StoreDetail }) {
   const locks = useStoreLocks(data.store.id);
   const change = useStoreLockChange(data.store.id);
   const [adding, setAdding] = useState(false);
+  const [openedAt] = useState(() => Date.now());
+
+  const easyLocked =
+    !!locks.data &&
+    (locks.data.plan?.locks.some((l) => l.key === 'settings:advanced') ||
+      locks.data.locks.some(
+        (l) => l.key === 'settings:advanced' && l.effect === 'lock' && !l.pos_device_id
+      )) &&
+    !locks.data.locks.some(
+      (l) =>
+        l.key === 'settings:advanced' &&
+        l.effect === 'unlock' &&
+        (!l.ends_at || Date.parse(l.ends_at) > openedAt)
+    );
+
+  const unlockAdvanced = () =>
+    change.mutate(
+      {
+        kind: 'add',
+        body: {
+          key: 'settings:advanced',
+          mode: 'hidden',
+          effect: 'unlock',
+          reason: 'Restrovia support visit',
+          ends_at: new Date(Date.now() + HOUR).toISOString()
+        }
+      },
+      {
+        onSuccess: () =>
+          toast.success('Advanced settings unlocked for 1 hour. The POS picks it up within a minute.'),
+        onError: (err) => toast.error(errorMessage(err))
+      }
+    );
 
   const remove = (id: string) => {
     const note = window.prompt('Why are you removing this lock?');
@@ -201,9 +268,21 @@ export function StoreLocksCard({ data }: { data: StoreDetail }) {
         <CardTitle className='flex items-center justify-between gap-2 text-base'>
           Locks
           {canChange && (
-            <Button size='sm' variant='outline' onClick={() => setAdding(true)}>
-              Add
-            </Button>
+            <div className='flex items-center gap-2'>
+              {easyLocked && (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={change.isPending}
+                  onClick={unlockAdvanced}
+                >
+                  Unlock Advanced for 1 hour
+                </Button>
+              )}
+              <Button size='sm' variant='outline' onClick={() => setAdding(true)}>
+                Add
+              </Button>
+            </div>
           )}
         </CardTitle>
       </CardHeader>
@@ -233,7 +312,7 @@ export function StoreLocksCard({ data }: { data: StoreDetail }) {
                       </div>
                       <div className='text-muted-foreground text-xs'>
                         {l.device_name ? `${l.device_name} only` : 'Every POS'}
-                        {l.ends_at ? ` · until ${formatDay(l.ends_at)}` : ''} · {l.reason}
+                        {l.ends_at ? ` · until ${formatDateTime(l.ends_at)}` : ''} · {l.reason}
                       </div>
                     </div>
                     <div className='flex items-center gap-2'>
