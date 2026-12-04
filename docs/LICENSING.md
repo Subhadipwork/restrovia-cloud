@@ -138,11 +138,15 @@ be locked.
   (`settings:*`) is always read-only, so the licence screen and backups stay reachable.
 - **Where locks come from.** A plan's `locks` (Admin → Plans → **Locks**, `plans.manage`), a
   store's own locks, and locks for one POS install (store page → **Locks**, `stores.licence` to
-  change, `stores.view` to see). A store can **lift** a plan lock (store-wide only), and an add-on
-  the store has in use lifts the plan lock tied to it. Later sources win for the same key. A lock
-  with an end date drops off when it passes.
+  change, `stores.view` to see). A store can **lift** a plan lock or its own store-wide lock (the
+  unlock is store-wide only and never lifts an install's lock), for good or until a time: 1 or 4
+  hours, the end of today or the end of a date. An add-on the store has in use lifts the plan lock
+  tied to it. Later sources win for the same key. A lock with an end date drops off when it passes.
 - **In the licence.** `issue()` adds `policy: { rev, locks: [{ key, mode, reason }] }` once the
-  store has ever had a lock (`stores.policy_rev` above 0) or its plan has one. Every change bumps
+  store has ever had a lock (`stores.policy_rev` above 0) or its plan has one. A lock lifted until a
+  time leaves `locks` and is listed in `lifted: [{ key, mode, reason, until }]`; the POS puts it
+  back at `until` (by its highest-seen time) even when offline, and a POS that predates `lifted`
+  ignores it and learns at its next check-in. Every change bumps
   `stores.policy_rev`, is audited (`policy.lock`, `policy.unlock`, `policy.remove`, or
   `plan.update` for a plan) and sends `licence.refresh`.
 - **On the POS** (`main/services/restrovia-policy.ts`). A lock denies the page's permissions above
@@ -151,6 +155,10 @@ be locked.
   API routes and its settings keys with `403 { code: 'restrovia_locked', key, reason }`, matching
   paths in any letter case; turning WhatsApp off and removing a kiosk stay allowed. Settings shows
   "Locked by Restrovia" for a hidden tab and a read-only notice with disabled controls otherwise.
+- **Easy mode only** (`settings:advanced`). Keeps the POS Settings screen in Easy mode: the POS
+  refuses switching to Advanced and shows the reason, in either mode. It changes the screens only;
+  no API route or permission is refused. The store page shows **Unlock Advanced for 1 hour** while
+  the lock is in force, for support visits.
 - **No going back.** The POS saves the highest `policy.rev` it has accepted for its store and
   refuses a token for that store with a lower one, so an older licence from before a lock cannot
   be replayed through check-in. A POS moved to another store starts that store's count afresh.

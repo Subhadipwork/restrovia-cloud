@@ -5,6 +5,7 @@ import {
   POLICY_MODES,
   type LicenceFeature,
   type LicencePolicy,
+  type LiftedLock,
   type PolicyLock,
   type PolicyMode,
 } from '@restrovia/shared';
@@ -26,8 +27,10 @@ export function cleanLocks(locks: readonly StoredLock[] | null | undefined): Pol
 }
 
 /**
- * The locks a POS install gets: its plan's locks, minus ones the store unlocked or whose add-on
- * it owns, plus the store's own locks and this install's locks (later ones win for a key).
+ * The locks a POS install gets: its plan's locks, minus ones whose add-on it owns, plus the store's
+ * own locks and this install's locks (later ones win for a key). A store unlock lifts the plan's
+ * and the store's own lock on that key, not an install's. A lifted lock leaves `locks`; when the
+ * unlock has an end it goes to `lifted` with that time, so the POS puts it back on time offline.
  * Returns null while the store has never had a lock, so its licence stays as before.
  */
 export async function policyFor(
@@ -55,18 +58,37 @@ export async function policyFor(
   const rev = store?.rev ?? 0;
   if (rev === 0 && rows.length === 0 && planLocks.length === 0) return null;
 
-  const unlocked = new Set(rows.filter((r) => r.effect === 'unlock').map((r) => r.key));
+  // Per key: null when an unlock has no end, else the latest end among its unlocks.
+  const liftedUntil = new Map<string, Date | null>();
+  for (const r of rows) {
+    if (r.effect !== 'unlock' || liftedUntil.get(r.key) === null) continue;
+    const prev = liftedUntil.get(r.key);
+    liftedUntil.set(r.key, r.endsAt === null ? null : prev && prev > r.endsAt ? prev : r.endsAt);
+  }
   const owned = new Set<string>(features ?? []);
-  const result = new Map<string, PolicyLock>();
+  const storeWide = new Map<string, PolicyLock>();
   for (const lock of cleanLocks(planLocks)) {
     const addon = ADDON_OF.get(lock.key);
-    if (unlocked.has(lock.key) || (addon && owned.has(addon))) continue;
-    result.set(lock.key, lock);
+    if (addon && owned.has(addon)) continue;
+    storeWide.set(lock.key, lock);
   }
   const byScope = (device: boolean) =>
     cleanLocks(rows.filter((r) => r.effect === 'lock' && (r.posDeviceId !== null) === device));
-  for (const lock of [...byScope(false), ...byScope(true)]) result.set(lock.key, lock);
-  return { rev, locks: [...result.values()] };
+  for (const lock of byScope(false)) storeWide.set(lock.key, lock);
+
+  const result = new Map<string, PolicyLock>();
+  const lifted: LiftedLock[] = [];
+  for (const lock of storeWide.values()) {
+    if (!liftedUntil.has(lock.key)) {
+      result.set(lock.key, lock);
+      continue;
+    }
+    const until = liftedUntil.get(lock.key);
+    if (until) lifted.push({ ...lock, until: until.toISOString() });
+  }
+  for (const lock of byScope(true)) result.set(lock.key, lock);
+  const live = lifted.filter((l) => !result.has(l.key));
+  return { rev, locks: [...result.values()], ...(live.length > 0 && { lifted: live }) };
 }
 
 /** Moves the policy version on for these stores; call in the transaction that changes locks. */

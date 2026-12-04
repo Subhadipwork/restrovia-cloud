@@ -19,6 +19,11 @@ export const POLICY_LOCKS = [
   { key: 'settings:kiosks', label: 'Kiosk settings', addon: 'kiosk' },
   { key: 'settings:qr-menu', label: 'QR menu settings', addon: null },
   { key: 'settings:loyalty', label: 'Loyalty settings', addon: null },
+  {
+    key: 'settings:advanced',
+    label: 'Advanced settings mode (keeps Settings in Easy mode)',
+    addon: null,
+  },
 ] as const;
 export type PolicyKey = (typeof POLICY_LOCKS)[number]['key'];
 export const POLICY_KEYS = POLICY_LOCKS.map((l) => l.key) as readonly PolicyKey[];
@@ -30,8 +35,15 @@ export type PolicyMode = (typeof POLICY_MODES)[number];
 /** A lock as the POS receives it in the licence. */
 export type PolicyLock = { key: PolicyKey; mode: PolicyMode; reason: string };
 
-/** Signed into the licence; `rev` only goes up, so the POS can refuse a token from before a lock. */
-export type LicencePolicy = { rev: number; locks: PolicyLock[] };
+/** A lock a store unlock lifts until `until` (ISO time); the POS puts it back then, even offline. */
+export type LiftedLock = PolicyLock & { until: string };
+
+/**
+ * Signed into the licence; `rev` only goes up, so the POS can refuse a token from before a lock.
+ * `lifted` is separate from `locks` so a POS that predates it treats those locks as lifted until
+ * its next check-in, as before.
+ */
+export type LicencePolicy = { rev: number; locks: PolicyLock[]; lifted?: LiftedLock[] };
 
 export function isPolicyKey(value: string): value is PolicyKey {
   return (POLICY_KEYS as readonly string[]).includes(value);

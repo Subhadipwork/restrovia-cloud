@@ -253,6 +253,13 @@
       "when": 1796378068137,
       "tag": "0035_customer_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796384543101,
+      "tag": "0036_settings_advanced_lock",
+      "breakpoints": true
     }
   ]
 }
