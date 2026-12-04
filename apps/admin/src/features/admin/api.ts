@@ -120,6 +120,11 @@ export type StoreDetail = {
     }[];
     periods: { device_id: string; started_at: string; last_seen_at: string }[];
   };
+  customer_sync: {
+    customers: number;
+    removed_on_pos: number;
+    sources: { device_id: string | null; last_batch_at: string }[];
+  };
   backups: {
     last_success_at: string | null;
     recent: {

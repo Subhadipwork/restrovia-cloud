@@ -14,6 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, money, moneyZero, tstz, updatedAt } from './columns.js';
+import { owners } from './owners.js';
 import { brands, posDevices, stores } from './stores.js';
 
 /**
@@ -45,6 +46,10 @@ export const customerProfiles = pgTable(
       .on(t.brandId, t.phoneE164)
       .where(sql`${t.phoneE164} is not null`),
     index('customer_profiles_brand_last_visit_idx').on(t.brandId, t.lastVisitAt),
+    index('customer_profiles_name_trgm_idx').using(
+      'gin',
+      sql`lower(${t.displayName}) gin_trgm_ops`,
+    ),
   ],
 );
 
@@ -96,6 +101,7 @@ export const storeCustomers = pgTable(
     index('store_customers_store_last_visit_idx').on(t.storeId, t.lastVisitAt),
     index('store_customers_store_phone_idx').on(t.storeId, t.phoneE164),
     index('store_customers_profile_idx').on(t.profileId),
+    index('store_customers_name_trgm_idx').using('gin', sql`lower(${t.name}) gin_trgm_ops`),
     check('store_customers_source_check', sql`${t.source} in ('pos')`),
     check('store_customers_visit_count_check', sql`${t.visitCount} >= 0`),
   ],
@@ -115,4 +121,35 @@ export const customerSyncSources = pgTable(
     lastBatchAt: tstz('last_batch_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.sourceDbId] })],
+);
+
+export const CUSTOMER_AUDIT_ACTIONS = [
+  'export',
+  'erase',
+  'merge',
+  'split',
+  'join_brand',
+  'leave_brand',
+] as const;
+
+/** Who exported, erased, merged or regrouped customers, and when. Never deleted. */
+export const customerAuditLog = pgTable(
+  'customer_audit_log',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    brandId: uuid('brand_id').references(() => brands.id),
+    storeId: uuid('store_id').references(() => stores.id),
+    ownerId: uuid('owner_id').references(() => owners.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    /** Ids only (customer, profile, store); never names or phone numbers. */
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      'customer_audit_log_action_check',
+      sql`${t.action} in (${sql.raw(CUSTOMER_AUDIT_ACTIONS.map((a) => `'${a}'`).join(', '))})`,
+    ),
+    index('customer_audit_log_brand_idx').on(t.brandId, t.createdAt),
+  ],
 );

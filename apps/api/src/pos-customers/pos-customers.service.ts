@@ -1,18 +1,18 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DB, type Database } from '../db/database.module.js';
+import { customerProfiles, customerSyncSources, storeCustomers } from '../db/schema/index.js';
 import {
-  brands,
-  customerProfiles,
-  customerSyncSources,
-  storeCustomers,
-  stores,
-} from '../db/schema/index.js';
+  ensureBrand,
+  newLoneProfile,
+  profileForPhone,
+  recomputeProfiles,
+  type Tx,
+} from '../customers/profiles.js';
 import { LicensingService } from '../pos/licensing.service.js';
 import type { PosDevice } from '../pos/pos-auth.guard.js';
 import { type FullRecord, isRemoved, phoneE164, type SyncBatch } from './customer-record.js';
 
-type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 type StoreCustomer = typeof storeCustomers.$inferSelect;
 
 export type SyncResult = { accepted: number; removed: number; skipped: number };
@@ -41,7 +41,7 @@ export class PosCustomersService {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`customer-sync:${storeId}:${batch.db_id}`}))`,
       );
-      const brandId = await this.ensureBrand(tx, storeId);
+      const brandId = await ensureBrand(tx, storeId);
       await tx
         .insert(customerSyncSources)
         .values({
@@ -128,7 +128,7 @@ export class PosCustomersService {
         result.accepted++;
       }
 
-      await this.recomputeProfiles(tx, [...touched]);
+      await recomputeProfiles(tx, [...touched]);
       return result;
     });
   }
@@ -158,22 +158,6 @@ export class PosCustomersService {
     };
   }
 
-  /** The store's brand, creating one named after the store the first time. */
-  private async ensureBrand(tx: Tx, storeId: string): Promise<string> {
-    const [store] = await tx
-      .select({ brandId: stores.brandId, name: stores.name })
-      .from(stores)
-      .where(eq(stores.id, storeId))
-      .for('update');
-    if (store.brandId) return store.brandId;
-    const [brand] = await tx
-      .insert(brands)
-      .values({ name: store.name })
-      .returning({ id: brands.id });
-    await tx.update(stores).set({ brandId: brand.id }).where(eq(stores.id, storeId));
-    return brand.id;
-  }
-
   /**
    * The brand's profile for this phone. Without a phone the customer keeps a profile of its own:
    * its current one if that has no phone, else a new one.
@@ -184,18 +168,7 @@ export class PosCustomersService {
     phone: string | null,
     row: StoreCustomer | undefined,
   ): Promise<string> {
-    if (phone) {
-      const [profile] = await tx
-        .insert(customerProfiles)
-        .values({ brandId, phoneE164: phone })
-        .onConflictDoUpdate({
-          target: [customerProfiles.brandId, customerProfiles.phoneE164],
-          targetWhere: sql`${customerProfiles.phoneE164} is not null`,
-          set: { updatedAt: sql`now()` },
-        })
-        .returning({ id: customerProfiles.id });
-      return profile.id;
-    }
+    if (phone) return profileForPhone(tx, brandId, phone);
     if (row) {
       const [current] = await tx
         .select({ phone: customerProfiles.phoneE164, brandId: customerProfiles.brandId })
@@ -203,52 +176,6 @@ export class PosCustomersService {
         .where(eq(customerProfiles.id, row.profileId));
       if (current && current.phone === null && current.brandId === brandId) return row.profileId;
     }
-    const [profile] = await tx
-      .insert(customerProfiles)
-      .values({ brandId, phoneE164: null })
-      .returning({ id: customerProfiles.id });
-    return profile.id;
-  }
-
-  /** Rebuilds the totals of these profiles from their store customers. */
-  async recomputeProfiles(tx: Tx | Database, profileIds: string[]): Promise<void> {
-    if (profileIds.length === 0) return;
-    const ids = sql.join(
-      [...new Set(profileIds)].sort().map((id) => sql`${id}::uuid`),
-      sql`, `,
-    );
-    await tx.execute(sql`
-      update customer_profiles p set
-        display_name = coalesce(a.display_name, ''),
-        outlets_count = a.outlets,
-        visit_count = a.visits,
-        currency = a.currency,
-        total_spend = a.spend,
-        first_visit_at = a.first_visit,
-        last_visit_at = a.last_visit,
-        updated_at = now()
-      from (
-        select p2.id, x.*
-        from customer_profiles p2
-        left join lateral (
-          select
-            (array_agg(sc.name order by sc.last_visit_at desc nulls last,
-                                       sc.pos_updated_at desc nulls last)
-              filter (where sc.name <> '' and sc.erased_at is null))[1] as display_name,
-            count(distinct sc.store_id)::int as outlets,
-            coalesce(sum(sc.visit_count), 0)::int as visits,
-            case when count(distinct st.currency) <= 1 then max(st.currency) end as currency,
-            case when count(distinct st.currency) <= 1
-              then coalesce(sum(sc.total_spend), 0) end as spend,
-            min(sc.first_visit_at) as first_visit,
-            max(sc.last_visit_at) as last_visit
-          from store_customers sc
-          join stores st on st.id = sc.store_id
-          where sc.profile_id = p2.id
-        ) x on true
-        where p2.id in (${ids})
-      ) a
-      where p.id = a.id
-    `);
+    return newLoneProfile(tx, brandId);
   }
 }
