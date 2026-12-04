@@ -1,0 +1,2 @@
+ALTER TABLE "store_policy_locks" DROP CONSTRAINT "store_policy_locks_key_check";--> statement-breakpoint
+ALTER TABLE "store_policy_locks" ADD CONSTRAINT "store_policy_locks_key_check" CHECK ("store_policy_locks"."key" in ('page:/inventory', 'page:/expenses', 'page:/products', 'page:/whatsapp', 'settings:*', 'settings:whatsapp', 'settings:server-app', 'settings:kiosks', 'settings:qr-menu', 'settings:loyalty', 'settings:advanced'));

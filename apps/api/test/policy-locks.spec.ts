@@ -163,6 +163,48 @@ describe('store and install locks', () => {
     expect((await policy(pos))?.locks).toEqual([]);
   });
 
+  it('lifts a store lock for a while, so the POS can put it back on time offline', async () => {
+    const pos = await registerPos(app);
+    const easy = { key: 'settings:advanced', mode: 'hidden', reason: 'Easy mode only' };
+    await lock(pos.storeId, easy).expect(201);
+    expect((await policy(pos))?.locks).toEqual([easy]);
+
+    const until = new Date(Date.now() + 3_600_000);
+    await lock(pos.storeId, {
+      key: 'settings:advanced',
+      effect: 'unlock',
+      reason: 'Support visit',
+      ends_at: until.toISOString(),
+    }).expect(201);
+    const lifted = await policy(pos);
+    expect(lifted?.locks).toEqual([]);
+    expect(lifted?.lifted).toEqual([{ ...easy, until: until.toISOString() }]);
+
+    const [device] = await db
+      .select({ id: schema.posDevices.id })
+      .from(schema.posDevices)
+      .where(eq(schema.posDevices.storeId, pos.storeId));
+    await lock(pos.storeId, { ...easy, pos_device_id: device.id }).expect(201);
+    const installLock = await policy(pos);
+    expect(installLock?.locks).toEqual([easy]);
+    expect(installLock?.lifted).toBeUndefined();
+  });
+
+  it('drops a store lock while an unlock without an end is in force', async () => {
+    const pos = await registerPos(app);
+    await lock(pos.storeId, { key: 'settings:advanced', mode: 'hidden', reason: 'Easy' }).expect(
+      201,
+    );
+    await lock(pos.storeId, {
+      key: 'settings:advanced',
+      effect: 'unlock',
+      reason: 'Owner trained',
+    }).expect(201);
+    const after = await policy(pos);
+    expect(after?.locks).toEqual([]);
+    expect(after?.lifted).toBeUndefined();
+  });
+
   it('refuses unknown keys, store-wide unlocks per install, other stores’ installs and support', async () => {
     const pos = await registerPos(app);
     const other = await registerPos(app);
