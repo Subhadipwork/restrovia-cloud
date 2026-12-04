@@ -229,6 +229,7 @@ export class AdminService {
       backups,
       activity,
       blocks,
+      customerSync,
     ] = await Promise.all([
       this.db
         .select({
@@ -378,6 +379,21 @@ export class AdminService {
         .from(storeBlocks)
         .where(eq(storeBlocks.storeId, storeId))
         .orderBy(desc(storeBlocks.blockedAt)),
+      // Counts and send times only; Restrovia staff never see the customers themselves.
+      this.db.execute<{
+        customers: number;
+        removed_on_pos: number;
+        device_id: string | null;
+        last_batch_at: Date | null;
+      }>(sql`
+        select
+          (select count(*)::int from store_customers where store_id = ${storeId}) as customers,
+          (select count(*)::int from store_customers
+            where store_id = ${storeId} and removed_on_pos_at is not null) as removed_on_pos,
+          s.device_id, s.last_batch_at
+        from (select 1) one
+        left join customer_sync_sources s on s.store_id = ${storeId}
+        order by s.last_batch_at desc nulls last`),
     ]);
     const onlineSince = now.getTime() - ONLINE_MINUTES * 60_000;
     const totals = new Map(onlineTotals.map((t) => [t.device_id, t]));
@@ -423,6 +439,13 @@ export class AdminService {
       backups: {
         last_success_at: backups.find((b) => b.status === 'success')?.occurred_at ?? null,
         recent: backups,
+      },
+      customer_sync: {
+        customers: customerSync.rows[0]?.customers ?? 0,
+        removed_on_pos: customerSync.rows[0]?.removed_on_pos ?? 0,
+        sources: customerSync.rows
+          .filter((r) => r.last_batch_at)
+          .map((r) => ({ device_id: r.device_id, last_batch_at: r.last_batch_at })),
       },
       activity,
       block: store.status === 'suspended' ? (blocks.find((b) => !b.lifted_at) ?? null) : null,

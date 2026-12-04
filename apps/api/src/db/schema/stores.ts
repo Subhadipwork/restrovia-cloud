@@ -31,10 +31,19 @@ import {
 import { admins } from './admin.js';
 import { bytea, citext, createdAt, moneyZero, oneOf, tstz, updatedAt } from './columns.js';
 
+/** One business whose outlets share a customer book. A store gets its own on first customer sync. */
+export const brands = pgTable('brands', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().default(''),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 export const stores = pgTable(
   'stores',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    brandId: uuid('brand_id').references(() => brands.id),
     name: text('name').notNull().default(''),
     contactName: text('contact_name'),
     email: citext('email'),
@@ -69,6 +78,7 @@ export const stores = pgTable(
       .where(sql`${t.activation} = 'pending'`),
     index('stores_status_idx').on(t.status),
     index('stores_name_lower_idx').on(sql`lower(${t.name})`),
+    index('stores_brand_idx').on(t.brandId),
   ],
 );
 

@@ -49,6 +49,7 @@ import {
 import {
   ActivityCard,
   BackupsCard,
+  CustomerSyncCard,
   LocationCard,
   OnlineHistoryCard,
   StoreAccess
@@ -506,6 +507,7 @@ export function StoreDetailScreen({ id }: { id: string }) {
 
       <OnlineHistoryCard data={data} />
       <BackupsCard data={data} />
+      <CustomerSyncCard data={data} />
 
       <div className='grid gap-4 md:grid-cols-2'>
         <StoreOwnersCard data={data} />

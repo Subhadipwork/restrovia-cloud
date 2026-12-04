@@ -29,6 +29,12 @@ export type PosBackupFileStatus = (typeof POS_BACKUP_FILE_STATUSES)[number];
 export const POS_BACKUP_PAYLOAD_VERSIONS = ['sqlite-full-v1'] as const;
 export type PosBackupPayloadVersion = (typeof POS_BACKUP_PAYLOAD_VERSIONS)[number];
 
+/** Customer sync from the POS to the owner portal. */
+export const CUSTOMER_SYNC = {
+  /** Most customers in one signed batch from the POS. */
+  maxBatch: 200,
+} as const;
+
 export const CLOUD_BACKUP = {
   /** Every part but the last is exactly this size; under the 5 MB request limit in Caddy. */
   partBytes: 4 * 1024 * 1024,
@@ -282,6 +288,7 @@ export const LICENCE_FEATURES = [
   'online_ordering',
   'cloud_kds',
   'cloud_backup',
+  'customer_sync',
 ] as const;
 export type LicenceFeature = (typeof LICENCE_FEATURES)[number];
 

@@ -85,6 +85,13 @@ export function errorMessage(err: unknown): string {
     not_signed_in: 'Your session ended. Sign in again.',
     nothing_to_send: 'There is no day with sales to show yet. Try again after the first paid bill.',
     owner_only: 'Only the café’s owners can do this.',
+    customer_not_found: 'That customer is no longer in this list. Refresh the page.',
+    brand_not_found: 'You need to own every café in this group to see its customers.',
+    brand_has_other_owners:
+      'One of these cafés shares its customers with a café you don’t own. Remove that café from the group first.',
+    two_stores_needed: 'Choose at least two cafés.',
+    not_in_a_brand: 'This café doesn’t share its customer list with another café.',
+    nothing_to_merge: 'Choose another customer to merge with.',
     already_member: 'That person already has access to this café.',
     invite_pending: 'That email already has an invite waiting. Send it again instead.',
     invite_not_found: 'That invite was already accepted or cancelled.',

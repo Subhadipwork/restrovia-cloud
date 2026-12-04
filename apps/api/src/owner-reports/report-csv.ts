@@ -22,7 +22,7 @@ function cell(value: Cell): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const toCsv = (lines: Cell[][]) =>
+export const toCsv = (lines: Cell[][]) =>
   `${BOM}${lines.map((line) => line.map(cell).join(',')).join('\r\n')}\r\n`;
 
 /** The café, range and currency on top, then the table. The byte-order mark is for Excel. */

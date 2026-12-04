@@ -271,6 +271,41 @@ export function OnlineHistoryCard({ data }: { data: StoreDetail }) {
   );
 }
 
+/** Whether the POS sends customers, how many the cloud keeps, and from which computers. */
+export function CustomerSyncCard({ data }: { data: StoreDetail }) {
+  const names = deviceNames(data);
+  const { customers, removed_on_pos: removed, sources } = data.customer_sync;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className='flex flex-wrap items-center justify-between gap-2 text-base'>
+          Customer sync
+          <span className='text-muted-foreground text-sm font-normal'>
+            {sources.length ? `Last sent ${timeAgo(sources[0].last_batch_at)}` : 'Never sent'}
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className='text-sm'>
+        <p>
+          {customers.toLocaleString('en-IN')} customers kept
+          {removed > 0 && `, ${removed.toLocaleString('en-IN')} of them removed on the POS`}.
+          Restrovia staff can't see the customer list.
+        </p>
+        {sources.length > 0 && (
+          <ul className='text-muted-foreground mt-2 space-y-0.5'>
+            {sources.map((s) => (
+              <li key={`${s.device_id}-${s.last_batch_at}`}>
+                {(s.device_id && names.get(s.device_id)) || 'Unknown device'}:{' '}
+                {formatDateTime(s.last_batch_at)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function BackupsCard({ data }: { data: StoreDetail }) {
   const names = deviceNames(data);
   const { recent, last_success_at: lastSuccess } = data.backups;
