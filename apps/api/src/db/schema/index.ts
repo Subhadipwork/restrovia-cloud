@@ -8,3 +8,4 @@ export * from './support.js';
 export * from './leads.js';
 export * from './menu.js';
 export * from './policy.js';
+export * from './customers.js';

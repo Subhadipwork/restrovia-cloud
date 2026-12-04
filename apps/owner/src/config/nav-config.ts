@@ -1,8 +1,8 @@
 import type { NavGroup, NavItem } from '@/types';
 
 /**
- * Sidebar and Cmd+K menu; the café pages need to know which café is open. All outlets shows only
- * to people with two or more cafés, and Team only to the café's owners.
+ * Sidebar and Cmd+K menu; the café pages need to know which café is open. All outlets and All
+ * customers show only to people with two or more cafés, and Team only to the café's owners.
  */
 export function navGroupsFor(
   storeId: string | undefined,
@@ -21,6 +21,13 @@ export function navGroupsFor(
                 url: '/dashboard/outlets',
                 icon: 'outlets',
                 shortcut: ['a', 'o'],
+                items: []
+              },
+              {
+                title: 'All customers',
+                url: '/dashboard/customers',
+                icon: 'teams',
+                shortcut: ['a', 'c'],
                 items: []
               }
             ]
@@ -45,6 +52,13 @@ export function navGroupsFor(
           url: storeId ? `${store}/orders` : store,
           icon: 'post',
           shortcut: ['o', 'o'],
+          items: []
+        },
+        {
+          title: 'Customers',
+          url: storeId ? `${store}/customers` : store,
+          icon: 'user',
+          shortcut: ['c', 'c'],
           items: []
         },
         {

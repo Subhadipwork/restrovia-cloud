@@ -239,6 +239,20 @@
       "when": 1796010329681,
       "tag": "0033_lead_phone_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796376178435,
+      "tag": "0034_customer_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796378068137,
+      "tag": "0035_customer_portal",
+      "breakpoints": true
     }
   ]
 }
