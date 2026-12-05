@@ -173,7 +173,7 @@ function AddonDialog({ addon, onClose }: { addon: Addon | null; onClose: () => v
               <p className='text-muted-foreground text-xs'>
                 Lowercase letters, digits and _. It can’t be changed later. The POS unlocks a
                 feature by this code (whatsapp, tableside, kiosk, table_qr, online_ordering,
-                cloud_kds).
+                cloud_kds, cloud_backup, customer_sync, loyalty_card, review_qr).
               </p>
             </div>
           )}
