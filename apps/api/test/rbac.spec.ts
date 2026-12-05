@@ -133,6 +133,8 @@ const BEFORE: Record<string, SystemRoleKey[]> = {
   'GET leads/:id/activities': ['super_admin', 'sales', 'support'],
   'POST leads/:id/activities': ['super_admin', 'sales'],
   'POST leads/:id/tasks': ['super_admin', 'sales'],
+  'POST leads/:id/demo': ['super_admin', 'sales'],
+  'POST leads/:id/demo/whatsapp': ['super_admin', 'sales'],
   'GET lead-tasks': ['super_admin', 'sales'],
   'PATCH lead-tasks/:id': ['super_admin', 'sales'],
   'DELETE lead-tasks/:id': ['super_admin', 'sales'],

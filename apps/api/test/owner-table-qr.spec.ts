@@ -1,0 +1,304 @@
+/** Owner portal Table QR: the snapshot the POS sends, who can see it, and changes sent back. */
+import { createHash, randomUUID } from 'node:crypto';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { and, eq } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { Pool } from 'pg';
+import request from 'supertest';
+import { CryptoService } from '../src/crypto/crypto.service.js';
+import * as schema from '../src/db/schema/index.js';
+import {
+  createTestApp,
+  eventsBody,
+  posCall,
+  registerPos,
+  resetDatabase,
+  testDatabaseUrl,
+  type PosIdentity,
+} from './helpers.js';
+
+const url = testDatabaseUrl();
+let pool: Pool;
+let db: NodePgDatabase<typeof schema>;
+let app: NestExpressApplication;
+
+const CSRF = { 'X-Restrovia-Owner': '1' };
+const PASSWORD = 'tea garden 42';
+const LINK = 'https://maple-ab12.order.restrovia.shop/t/AbCdEfGhIjKlMnOpQrStUv';
+
+type Pos = PosIdentity & { storeId: string };
+
+beforeAll(async () => {
+  ({ pool, db } = await resetDatabase(url));
+  process.env.OWNER_AUTH_LIMIT = '1000';
+  app = await createTestApp(url);
+  await app.listen(0);
+});
+
+afterAll(async () => {
+  await app?.close();
+  await pool?.end();
+});
+
+async function ownerOf(storeId: string, role: 'owner' | 'manager' = 'owner') {
+  const crypto = app.get(CryptoService);
+  const [owner] = await db
+    .insert(schema.owners)
+    .values({
+      name: 'Asha',
+      email: `owner-${randomUUID().slice(0, 8)}@restrovia.test`,
+      passwordHash: await crypto.hashPassword(PASSWORD),
+    })
+    .returning();
+  await db.insert(schema.storeMembers).values({ storeId, ownerId: owner.id, role });
+  const agent = request.agent(app.getHttpServer());
+  await agent
+    .post('/api/owner/auth/login')
+    .set(CSRF)
+    .send({ email: owner.email, password: PASSWORD })
+    .expect(200);
+  return agent;
+}
+
+async function allowTableQr(storeId: string) {
+  const [addon] = await db.select().from(schema.addons).where(eq(schema.addons.code, 'table_qr'));
+  await db
+    .insert(schema.storeAddons)
+    .values({ storeId, addonId: addon.id, status: 'active', source: 'free' });
+}
+
+function snapshot(generatedAt = new Date(), overrides: Record<string, unknown> = {}) {
+  return {
+    version: 1,
+    generated_at: generatedAt.toISOString(),
+    hash: createHash('sha256').update(randomUUID()).digest('hex'),
+    store_name: 'Maple Cafe',
+    gateway: { connection: 'connected', ordering: 'accepting', domain: 'maple-ab12.order.restrovia.shop' },
+    tables: [
+      { id: 't1', number: 'T1', floor: 'Ground', capacity: 4 },
+      { id: 't2', number: 'T2', floor: 'Roof', capacity: 2 },
+    ],
+    codes: [
+      {
+        id: 'c-t1',
+        kind: 'table',
+        table_id: 't1',
+        label: 'T1',
+        enabled: true,
+        link: LINK,
+        created_at: '2026-12-01 10:00:00',
+        rotated_at: null,
+      },
+      {
+        id: 'c-t2',
+        kind: 'table',
+        table_id: 't2',
+        label: 'T2',
+        enabled: false,
+        link: null,
+        created_at: '2026-12-01 10:00:00',
+        rotated_at: null,
+      },
+    ],
+    design: { header: '', footer: '{table_name}', accent: '' },
+    ...overrides,
+  };
+}
+
+async function send(pos: Pos, payload: unknown) {
+  const res = await posCall(
+    app,
+    pos,
+    'POST',
+    '/api/pos/events',
+    eventsBody(pos, [
+      { id: randomUUID(), type: 'table_qr.snapshot', entity_type: 'table_qr', entity_id: 'store', payload },
+    ]),
+  ).expect(200);
+  return res.body as { accepted: number; rejected: number };
+}
+
+async function takeCommand(pos: Pos) {
+  const res = await posCall(app, pos, 'GET', '/api/pos/commands?limit=5').expect(200);
+  return res.body.commands[0] as { id: string; type: string; payload: Record<string, unknown> };
+}
+
+async function answer(pos: Pos, commandId: string, ok: boolean) {
+  await posCall(app, pos, 'POST', `/api/pos/commands/${commandId}/result`, {
+    version: 1,
+    correlation_id: commandId,
+    ok,
+    result: ok ? { applied: 1, refused: [] } : undefined,
+    error: ok ? undefined : 'Table QR is not in this café’s plan',
+    completed_at: new Date().toISOString(),
+  }).expect(200);
+}
+
+describe('Table QR snapshot from the POS', () => {
+  it('keeps the newest snapshot with links encrypted, never in sync_events', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    expect(await send(pos, snapshot())).toMatchObject({ accepted: 1, rejected: 0 });
+
+    const [row] = await db
+      .select()
+      .from(schema.tableQrSnapshots)
+      .where(eq(schema.tableQrSnapshots.storeId, pos.storeId));
+    expect(row.codes.map((c) => c.id)).toEqual(['c-t1', 'c-t2']);
+    expect(JSON.stringify(row.codes)).not.toContain(LINK);
+    expect(row.linksEnc.toString('utf8')).not.toContain(LINK);
+    const [event] = await db
+      .select()
+      .from(schema.syncEvents)
+      .where(and(eq(schema.syncEvents.storeId, pos.storeId), eq(schema.syncEvents.type, 'table_qr.snapshot')));
+    expect(event.payload).toBeNull();
+
+    const older = snapshot(new Date(Date.now() - 60_000), { store_name: 'Old name' });
+    await send(pos, older);
+    const [kept] = await db
+      .select()
+      .from(schema.tableQrSnapshots)
+      .where(eq(schema.tableQrSnapshots.storeId, pos.storeId));
+    expect(kept.storeName).toBe('Maple Cafe');
+  });
+
+  it('rejects an unusable snapshot without failing the batch', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    expect(await send(pos, { version: 1, tables: 'nope' })).toMatchObject({
+      accepted: 1,
+      rejected: 1,
+    });
+  });
+});
+
+describe('Outlet → Table QR in the owner portal', () => {
+  it('shows tables and codes with links to members, and nothing before a sync', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    const owner = await ownerOf(pos.storeId);
+    const empty = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(empty.body).toMatchObject({ synced: false, addon: false });
+
+    await send(pos, snapshot());
+    const manager = await ownerOf(pos.storeId, 'manager');
+    const res = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({
+      synced: true,
+      store_name: 'Maple Cafe',
+      gateway: { connection: 'connected' },
+      tables: [{ id: 't1' }, { id: 't2' }],
+    });
+    expect(res.body.codes[0]).toMatchObject({ id: 'c-t1', link: LINK, replacing: false });
+    expect(res.body.codes[1]).toMatchObject({ id: 'c-t2', link: null });
+
+    const stranger = await ownerOf((await registerPos(app)).storeId);
+    await stranger.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(404);
+  });
+
+  it('queues changes for the POS only with the add-on, and shows them until answered', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await send(pos, snapshot());
+    const owner = await ownerOf(pos.storeId);
+    const body = { actions: [{ type: 'replace', target: 'c-t1' }] };
+
+    const locked = await owner
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send(body)
+      .expect(403);
+    expect(locked.body).toMatchObject({ error: 'addon_required', addon: 'table_qr' });
+
+    await allowTableQr(pos.storeId);
+    const queued = await owner
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send(body)
+      .expect(201);
+    expect(queued.body).toMatchObject({ status: 'waiting' });
+
+    const waiting = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(waiting.body.codes[0]).toMatchObject({ id: 'c-t1', replacing: true });
+    expect(waiting.body.changes[0]).toMatchObject({
+      change_id: queued.body.change_id,
+      status: 'waiting',
+      actions: 1,
+    });
+
+    const command = await takeCommand(pos);
+    expect(command).toMatchObject({
+      type: 'table_qr.apply',
+      payload: { change_id: queued.body.change_id, actions: body.actions },
+    });
+    const [stored] = await db
+      .select()
+      .from(schema.commands)
+      .where(eq(schema.commands.id, command.id));
+    expect(stored.expiresAt.getTime() - Date.now()).toBeGreaterThan(5 * 86_400_000);
+
+    await answer(pos, command.id, true);
+    const done = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(done.body.changes[0]).toMatchObject({ status: 'applied' });
+    expect(done.body.codes[0]).toMatchObject({ replacing: false });
+  });
+
+  it('refuses unknown codes, and lets only owners replace all or change the design', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    await send(pos, snapshot());
+    const manager = await ownerOf(pos.storeId, 'manager');
+    const post = (agent: ReturnType<typeof request.agent>, actions: unknown[]) =>
+      agent.post(`/api/owner/stores/${pos.storeId}/table-qr/changes`).set(CSRF).send({ actions });
+
+    await post(manager, [{ type: 'enable', code_id: 'missing', enabled: true }]).expect(404);
+    await post(manager, [{ type: 'replace', target: 'all' }]).expect(403);
+    await post(manager, [{ type: 'design', design: { header: 'Hi' } }]).expect(403);
+    await post(manager, [{ type: 'enable', code_id: 'c-t2', enabled: true }]).expect(201);
+    await post(manager, [{ type: 'drop' }]).expect(400);
+
+    const owner = await ownerOf(pos.storeId);
+    await post(owner, [{ type: 'replace', target: 'all' }]).expect(201);
+  });
+
+  it('shows the table page from the POS and lets only owners change it', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const page = { enabled: true, title: 'Maple', buttons: ['order', 'wifi'], fssai: '12345678901234' };
+    await send(pos, snapshot(new Date(), { page }));
+    const manager = await ownerOf(pos.storeId, 'manager');
+    const res = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body.page).toMatchObject(page);
+
+    const action = [{ type: 'page', page: { ...page, title: 'Maple Cafe' } }];
+    await manager
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send({ actions: action })
+      .expect(403);
+    const owner = await ownerOf(pos.storeId);
+    await owner
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send({ actions: action })
+      .expect(201);
+    const command = await takeCommand(pos);
+    expect(command.payload).toMatchObject({ actions: action });
+  });
+
+  it('accepts a snapshot from an older POS without a table page', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    expect(await send(pos, snapshot())).toMatchObject({ accepted: 1, rejected: 0 });
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body.page).toBeNull();
+  });
+
+  it('refuses changes before the POS has sent Table QR', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send({ actions: [{ type: 'replace', target: 'all' }] })
+      .expect(404);
+    expect(res.body).toMatchObject({ error: 'table_qr_not_synced' });
+  });
+});

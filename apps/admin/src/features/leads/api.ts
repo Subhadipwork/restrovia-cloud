@@ -108,6 +108,8 @@ export type LeadDetail = {
   plan_name: string | null;
   created_by_name: string | null;
   open_tasks: LeadTask[];
+  /** Latest WhatsApp demo booking sent (or tried) for this lead. */
+  demo_message: { task_id: string; status: 'sent' | 'failed'; at: string } | null;
   store: {
     id: string;
     name: string;
@@ -306,6 +308,26 @@ export function useAddActivity(id: string) {
       occurred_at?: string;
     }) => adminApi(`/leads/${id}/activities`, { method: 'POST', body }),
     onSuccess: invalidate
+  });
+}
+
+export function useScheduleDemo(id: string) {
+  const invalidate = useInvalidateLead(id);
+  return useMutation({
+    mutationFn: (body: { due_at: string; host_admin_id?: string; send_whatsapp: boolean }) =>
+      adminApi<{ id: string; whatsapp: 'sent' | 'failed' | null }>(`/leads/${id}/demo`, {
+        method: 'POST',
+        body
+      }),
+    onSuccess: invalidate
+  });
+}
+
+export function useSendDemoWhatsApp(id: string) {
+  const invalidate = useInvalidateLead(id);
+  return useMutation({
+    mutationFn: () => adminApi(`/leads/${id}/demo/whatsapp`, { method: 'POST' }),
+    onSettled: invalidate
   });
 }
 

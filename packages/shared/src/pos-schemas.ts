@@ -144,6 +144,63 @@ export const posMenuSyncStateSchema = z.object({
 });
 export type PosMenuSyncState = z.infer<typeof posMenuSyncStateSchema>;
 
+/** Payload of a `table_qr.snapshot` event (entity_type `table_qr`): the POS's tables and QR codes. */
+export const posTableQrSnapshotSchema = z.object({
+  version: z.literal(1),
+  generated_at: z.iso.datetime({ offset: true }),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  store_name: z.string().max(200),
+  gateway: z.object({
+    connection: z.string().max(40),
+    ordering: z.string().max(20),
+    domain: z.string().max(253).nullable(),
+  }),
+  tables: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        number: z.string().max(100),
+        floor: z.string().max(100).nullable(),
+        capacity: z.number().int().nullable(),
+      }),
+    )
+    .max(2_000),
+  codes: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(100),
+        kind: z.enum(['table', 'counter']),
+        table_id: z.string().max(100).nullable(),
+        label: z.string().max(200),
+        enabled: z.boolean(),
+        link: z.url().max(500).nullable(),
+        created_at: z.string().max(40),
+        rotated_at: z.string().max(40).nullable(),
+      }),
+    )
+    .max(2_001),
+  design: z.record(z.string(), z.unknown()),
+  /** The table page settings; older POS versions don't send it. */
+  page: z.record(z.string(), z.unknown()).optional(),
+});
+export type PosTableQrSnapshot = z.infer<typeof posTableQrSnapshotSchema>;
+
+/** One change an owner makes to Table QR in the portal; the POS applies it. */
+export const tableQrActionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('enable'), code_id: z.string().min(1).max(100), enabled: z.boolean() }),
+  z.object({ type: z.literal('replace'), target: z.string().min(1).max(100) }),
+  z.object({ type: z.literal('design'), design: z.record(z.string(), z.unknown()) }),
+  z.object({ type: z.literal('page'), page: z.record(z.string(), z.unknown()) }),
+]);
+export type TableQrAction = z.infer<typeof tableQrActionSchema>;
+
+/** Payload of the `table_qr.apply` command. */
+export const tableQrApplyCommandSchema = z.object({
+  change_id: z.uuid(),
+  actions: z.array(tableQrActionSchema).min(1).max(200),
+});
+export type TableQrApplyCommand = z.infer<typeof tableQrApplyCommandSchema>;
+
 /** Payload of the `menu.set_availability` command. */
 export const menuAvailabilityCommandSchema = z.object({
   product_id: z.string().min(1).max(64),

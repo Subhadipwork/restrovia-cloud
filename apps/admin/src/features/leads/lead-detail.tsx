@@ -18,6 +18,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -32,7 +33,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea';
 import { useStores } from '@/features/admin/api';
 import { Pager, QueryState } from '@/features/admin/ui';
-import { useCan } from '@/features/auth/use-admin';
+import { useAdmin, useCan } from '@/features/auth/use-admin';
 import { errorMessage } from '@/lib/api-client';
 import {
   formatDateTime,
@@ -48,6 +49,8 @@ import {
   type LeadTask,
   useAddActivity,
   useAddTask,
+  useScheduleDemo,
+  useSendDemoWhatsApp,
   useAssignees,
   useAssignLead,
   useChangeStage,
@@ -313,6 +316,209 @@ function TaskRow({ task, leadId, canEdit }: { task: LeadTask; leadId: string; ca
         </form>
       )}
     </li>
+  );
+}
+
+/** Date and time in India, written the way the `restrovia_demo_booked` template shows them. */
+function indiaDateTime(at: Date) {
+  const timeZone = 'Asia/Kolkata';
+  return {
+    date: at.toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone
+    }),
+    time: at
+      .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone })
+      .replace(/\s+/g, ' ')
+  };
+}
+
+function demoMessage(contactName: string | null, at: Date, host: string) {
+  const { date, time } = indiaDateTime(at);
+  const name = contactName?.trim() || 'there';
+  return `Hi ${name}, your Restrovia demo is booked for ${date} at ${time}. ${host} from our team will contact you.`;
+}
+
+function DemoCard({ data, canEdit }: { data: LeadDetail; canEdit: boolean }) {
+  const schedule = useScheduleDemo(data.lead.id);
+  const send = useSendDemoWhatsApp(data.lead.id);
+  const assignees = useAssignees();
+  const { data: me } = useAdmin();
+  const [due, setDue] = useState(() => localInput(24));
+  const [hostId, setHostId] = useState('');
+  const [sendNow, setSendNow] = useState(true);
+  const [confirmResend, setConfirmResend] = useState(false);
+  const { lead } = data;
+  const demo = data.open_tasks.find((t) => t.type === 'demo');
+  if (!demo && !canEdit) return null;
+
+  const hasPhone = !!lead.phoneE164;
+  const message = demo && data.demo_message?.task_id === demo.id ? data.demo_message : null;
+  const sendBooking = () =>
+    send.mutate(undefined, {
+      onSuccess: () => {
+        setConfirmResend(false);
+        toast.success('Demo details sent on WhatsApp');
+      },
+      onError
+    });
+
+  const defaultHost = assignees.data?.some((a) => a.id === lead.assignedAdminId)
+    ? lead.assignedAdminId!
+    : (me?.id ?? '');
+  const host = hostId || defaultHost;
+  const hostName =
+    assignees.data?.find((a) => a.id === host)?.name ??
+    (host === me?.id ? me.name : null) ??
+    'Our team';
+  const dueDate = new Date(due);
+  const sending = sendNow && hasPhone;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className='text-base'>Demo</CardTitle>
+      </CardHeader>
+      <CardContent className='flex flex-col gap-3'>
+        {demo ? (
+          <>
+            <p className='text-sm'>
+              Demo booked for {formatDateTime(demo.due_at)}
+              {demo.assigned_admin_name ? ` with ${demo.assigned_admin_name}` : ''}
+            </p>
+            {!hasPhone ? (
+              <p className='text-muted-foreground text-sm'>
+                This lead has no phone number, so WhatsApp can&apos;t be sent.
+              </p>
+            ) : (
+              <div className='flex flex-wrap items-center gap-2'>
+                {message?.status === 'sent' && (
+                  <p className='text-muted-foreground flex-1 text-sm'>
+                    Sent on WhatsApp {formatDateTime(message.at)}
+                  </p>
+                )}
+                {message?.status === 'failed' && (
+                  <p className='text-destructive flex-1 text-sm'>
+                    WhatsApp could not be sent ({formatDateTime(message.at)})
+                  </p>
+                )}
+                {canEdit && (
+                  <Button
+                    size='sm'
+                    variant={message?.status === 'sent' ? 'outline' : 'default'}
+                    disabled={send.isPending}
+                    onClick={() =>
+                      message?.status === 'sent' ? setConfirmResend(true) : sendBooking()
+                    }
+                  >
+                    {message?.status === 'sent'
+                      ? 'Resend WhatsApp'
+                      : message?.status === 'failed'
+                        ? 'Retry WhatsApp'
+                        : 'Send WhatsApp'}
+                  </Button>
+                )}
+              </div>
+            )}
+            <Dialog open={confirmResend} onOpenChange={setConfirmResend}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Send the demo booking again?</DialogTitle>
+                  <DialogDescription>
+                    {lead.contactName?.trim() || lead.businessName} already got it on WhatsApp{' '}
+                    {message ? formatDateTime(message.at) : ''}. They will get a second message.
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button variant='outline' onClick={() => setConfirmResend(false)}>
+                    Cancel
+                  </Button>
+                  <Button disabled={send.isPending} onClick={sendBooking}>
+                    Send again
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </>
+        ) : (
+          <form
+            className='flex flex-col gap-3'
+            onSubmit={(e) => {
+              e.preventDefault();
+              schedule.mutate(
+                {
+                  due_at: toIso(due),
+                  ...(host ? { host_admin_id: host } : {}),
+                  send_whatsapp: sending
+                },
+                {
+                  onSuccess: (res) => {
+                    if (res.whatsapp === 'failed') {
+                      toast.error('Demo booked, but WhatsApp could not be sent. Try again below.');
+                    } else {
+                      toast.success(
+                        res.whatsapp === 'sent' ? 'Demo booked and sent on WhatsApp' : 'Demo booked'
+                      );
+                    }
+                  },
+                  onError
+                }
+              );
+            }}
+          >
+            <div className='flex flex-wrap items-end gap-2'>
+              <div className='flex flex-col gap-1'>
+                <Label htmlFor='demo-at'>Date and time</Label>
+                <Input
+                  id='demo-at'
+                  type='datetime-local'
+                  className='w-auto'
+                  required
+                  value={due}
+                  onChange={(e) => setDue(e.target.value)}
+                />
+              </div>
+              <div className='flex flex-col gap-1'>
+                <Label htmlFor='demo-host'>Host</Label>
+                <NativeSelect
+                  id='demo-host'
+                  value={host}
+                  onChange={(e) => setHostId(e.target.value)}
+                >
+                  {assignees.data?.map((a) => (
+                    <NativeSelectOption key={a.id} value={a.id}>
+                      {a.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+            </div>
+            {hasPhone && (
+              <label htmlFor='demo-send' className='flex items-center gap-2 text-sm'>
+                <Checkbox
+                  id='demo-send'
+                  checked={sendNow}
+                  onCheckedChange={(v) => setSendNow(v === true)}
+                />
+                Send WhatsApp now to {lead.phoneE164}
+              </label>
+            )}
+            {sending && !Number.isNaN(dueDate.getTime()) && (
+              <p className='bg-muted rounded-md p-3 text-sm'>
+                {demoMessage(lead.contactName, dueDate, hostName)}
+              </p>
+            )}
+            <div>
+              <Button type='submit' size='sm' disabled={schedule.isPending}>
+                {sending ? 'Schedule and send WhatsApp' : 'Schedule demo'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -699,6 +905,7 @@ export function LeadDetailScreen({ id }: { id: string }) {
 
       <div className='grid gap-4 lg:grid-cols-3'>
         <div className='flex flex-col gap-4 lg:col-span-2'>
+          <DemoCard data={data} canEdit={canEdit} />
           <FollowUps data={data} canEdit={canEdit} />
           <Timeline leadId={id} canEdit={canEdit} />
         </div>

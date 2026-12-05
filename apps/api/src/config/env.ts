@@ -63,6 +63,15 @@ export const envSchema = z.object({
   WHATSAPP_LEAD_OFFER_TEMPLATE: z.string().min(1).default('restrovia_lead_offer'),
   /** Approved Authentication template that sends website visitors their phone verification code. */
   WHATSAPP_LEAD_CODE_TEMPLATE: z.string().min(1).default('restrovia_verify_code'),
+  /** Approved Utility template that confirms a booked demo to the lead. */
+  WHATSAPP_DEMO_BOOKED_TEMPLATE: z.string().min(1).default('restrovia_demo_booked'),
+  /** The ordering gateway cafés with Table QR connect to (https://order.restrovia.in). */
+  GATEWAY_URL: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
+  /** The gateway's operator setup code. It never leaves the API; the API enrols cafés with it. */
+  GATEWAY_ENROLLMENT_TOKEN: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(24).optional(),
+  ),
   /** Public JPG or PNG shown at the top of the lead offer. No offer is sent while it is empty. */
   WHATSAPP_LEAD_OFFER_IMAGE_URL: z.preprocess(
     (v) => (v === '' ? undefined : v),
