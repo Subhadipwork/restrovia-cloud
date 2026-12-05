@@ -289,6 +289,8 @@ export const LICENCE_FEATURES = [
   'cloud_kds',
   'cloud_backup',
   'customer_sync',
+  'loyalty_card',
+  'review_qr',
 ] as const;
 export type LicenceFeature = (typeof LICENCE_FEATURES)[number];
 
