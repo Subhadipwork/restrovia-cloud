@@ -100,6 +100,12 @@ export const taskSchema = z.object({
   due_at: z.iso.datetime({ offset: true }),
   assigned_admin_id: z.uuid().nullable().optional(),
 });
+export const demoSchema = z.object({
+  due_at: z.iso.datetime({ offset: true }),
+  title: z.string().trim().max(200).optional(),
+  host_admin_id: z.uuid().optional(),
+  send_whatsapp: z.boolean().optional(),
+});
 export const taskUpdateSchema = taskSchema
   .partial()
   .extend({

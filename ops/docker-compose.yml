@@ -42,6 +42,7 @@ services:
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_LEAD_OFFER_TEMPLATE: ${WHATSAPP_LEAD_OFFER_TEMPLATE:-restrovia_lead_offer}
       WHATSAPP_LEAD_OFFER_IMAGE_URL: ${WHATSAPP_LEAD_OFFER_IMAGE_URL:-}
+      WHATSAPP_DEMO_BOOKED_TEMPLATE: ${WHATSAPP_DEMO_BOOKED_TEMPLATE:-restrovia_demo_booked}
     volumes:
       - pos_backups:/data/pos-backups
     depends_on:

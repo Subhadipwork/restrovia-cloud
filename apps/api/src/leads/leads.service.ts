@@ -73,6 +73,9 @@ const PHOTO_SIGNATURES: Record<PhotoInput['content_type'], (b: Buffer) => boolea
 
 export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
+/** `meta.kind` on the timeline entries that record a demo booking sent on WhatsApp. */
+export const DEMO_BOOKING_KIND = 'demo_booking';
+
 const EXPORT_LIMIT = 10_000;
 const EXPORT_COLUMNS = [
   'business_name',
@@ -567,7 +570,7 @@ export class LeadsService {
       .where(and(eq(leads.id, id), notDeleted));
     if (!row) throw new NotFoundException({ error: 'lead_not_found' });
     const { lead } = row;
-    const [tasks, store, createdBy, duplicates, photos] = await Promise.all([
+    const [tasks, store, createdBy, duplicates, photos, demoMessage] = await Promise.all([
       this.taskRows(and(eq(leadTasks.leadId, id), isNull(leadTasks.doneAt))!),
       lead.storeId ? this.storeSummary(lead.storeId) : null,
       lead.createdByAdmin
@@ -587,10 +590,35 @@ export class LeadsService {
         id,
       ),
       this.photoList(id),
+      this.db
+        .select({
+          type: leadActivities.type,
+          meta: leadActivities.meta,
+          at: leadActivities.occurredAt,
+        })
+        .from(leadActivities)
+        .where(
+          and(
+            eq(leadActivities.leadId, id),
+            sql`${leadActivities.meta}->>'kind' = ${DEMO_BOOKING_KIND}`,
+          ),
+        )
+        .orderBy(desc(leadActivities.occurredAt), desc(leadActivities.createdAt))
+        .limit(1)
+        .then(([m]) =>
+          m
+            ? {
+                task_id: String(m.meta.task_id),
+                status: m.type === 'whatsapp' ? ('sent' as const) : ('failed' as const),
+                at: m.at,
+              }
+            : null,
+        ),
     ]);
     return {
       lead,
       photos,
+      demo_message: demoMessage,
       assigned_admin_name: row.assigned_admin_name,
       plan_name: row.plan_name,
       created_by_name: createdBy?.name ?? null,

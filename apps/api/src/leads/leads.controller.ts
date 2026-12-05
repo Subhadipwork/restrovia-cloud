@@ -18,6 +18,7 @@ import type { z } from 'zod';
 import type { AdminRow } from '../admin/admin-auth.service.js';
 import { AdminGuard, Can, CurrentAdmin, type AdminRequest } from '../admin/admin.guard.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { LeadDemoService } from './lead-demo.service.js';
 import { LeadOfferService } from './lead-offer.service.js';
 import { LeadReportsService } from './lead-reports.service.js';
 import {
@@ -26,6 +27,7 @@ import {
   boardQuery,
   bulkSchema,
   createSchema,
+  demoSchema,
   filterSchema,
   importSchema,
   linkSchema,
@@ -53,6 +55,7 @@ export class LeadsController {
     private readonly leads: LeadsService,
     private readonly reports: LeadReportsService,
     private readonly offer: LeadOfferService,
+    private readonly demo: LeadDemoService,
   ) {}
 
   @Get('leads/assignees')
@@ -284,6 +287,23 @@ export class LeadsController {
     @Req() req: AdminRequest,
   ) {
     return this.leads.addTask(id, body, admin, req.ip ?? null);
+  }
+
+  @Post('leads/:id/demo')
+  @Can('leads.edit')
+  scheduleDemo(
+    @Param('id', uuid) id: string,
+    @Body(new ZodPipe(demoSchema)) body: z.infer<typeof demoSchema>,
+    @CurrentAdmin() admin: AdminRow,
+    @Req() req: AdminRequest,
+  ) {
+    return this.demo.schedule(id, body, admin, req.ip ?? null);
+  }
+
+  @Post('leads/:id/demo/whatsapp')
+  @Can('leads.edit')
+  sendDemoWhatsApp(@Param('id', uuid) id: string, @CurrentAdmin() admin: AdminRow) {
+    return this.demo.sendBookingMessage(id, admin);
   }
 
   @Get('lead-tasks')
