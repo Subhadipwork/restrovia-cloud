@@ -43,6 +43,8 @@ services:
       WHATSAPP_LEAD_OFFER_TEMPLATE: ${WHATSAPP_LEAD_OFFER_TEMPLATE:-restrovia_lead_offer}
       WHATSAPP_LEAD_OFFER_IMAGE_URL: ${WHATSAPP_LEAD_OFFER_IMAGE_URL:-}
       WHATSAPP_DEMO_BOOKED_TEMPLATE: ${WHATSAPP_DEMO_BOOKED_TEMPLATE:-restrovia_demo_booked}
+      GATEWAY_URL: ${GATEWAY_URL:-}
+      GATEWAY_ENROLLMENT_TOKEN: ${GATEWAY_ENROLLMENT_TOKEN:-}
     volumes:
       - pos_backups:/data/pos-backups
     depends_on:

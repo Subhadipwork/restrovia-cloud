@@ -5,6 +5,8 @@ import { PosBackupsController } from '../pos-backups/pos-backups.controller.js';
 import { PosBackupsService } from '../pos-backups/pos-backups.service.js';
 import { PosCustomersController } from '../pos-customers/pos-customers.controller.js';
 import { PosCustomersService } from '../pos-customers/pos-customers.service.js';
+import { PosGatewayController } from '../table-qr/pos-gateway.controller.js';
+import { PosGatewayService } from '../table-qr/pos-gateway.service.js';
 import { PosMarketplaceController } from './pos-marketplace.controller.js';
 import { CommandsService } from '../commands/commands.service.js';
 import { IngestService } from '../ingest/ingest.service.js';
@@ -29,6 +31,7 @@ import { SupportService } from './support.service.js';
     PosMarketplaceController,
     PosBackupsController,
     PosCustomersController,
+    PosGatewayController,
     StoreEmailController,
   ],
   providers: [
@@ -52,6 +55,7 @@ import { SupportService } from './support.service.js';
     BackupStorageService,
     PosBackupsService,
     PosCustomersService,
+    PosGatewayService,
   ],
   exports: [
     PosAddonsService,
