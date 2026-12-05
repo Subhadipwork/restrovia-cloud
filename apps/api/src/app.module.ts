@@ -15,6 +15,7 @@ import { OwnerModule } from './owner/owner.module.js';
 import { OwnerReportsModule } from './owner-reports/owner-reports.module.js';
 import { OwnerTeamModule } from './owner-team/owner-team.module.js';
 import { OwnerCustomersModule } from './owner-customers/owner-customers.module.js';
+import { OwnerTableQrModule } from './table-qr/owner-table-qr.module.js';
 import { OwnerStoresModule } from './owner-stores/owner-stores.module.js';
 import { PosModule } from './pos/pos.module.js';
 
@@ -37,6 +38,7 @@ import { PosModule } from './pos/pos.module.js';
     OwnerReportsModule,
     OwnerTeamModule,
     OwnerCustomersModule,
+    OwnerTableQrModule,
     NotificationsModule,
   ],
 })

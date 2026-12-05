@@ -267,6 +267,20 @@
       "when": 1796448847439,
       "tag": "0037_guest_addons",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796458943871,
+      "tag": "0038_table_qr_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796464710002,
+      "tag": "0039_table_qr_page",
+      "breakpoints": true
     }
   ]
 }

@@ -83,6 +83,13 @@ export function navGroupsFor(
           items: []
         },
         {
+          title: 'Table QR',
+          url: storeId ? `${store}/table-qr` : store,
+          icon: 'qrcode',
+          shortcut: ['t', 'q'],
+          items: []
+        },
+        {
           title: 'Café details',
           url: storeId ? `${store}/details` : store,
           icon: 'store',
