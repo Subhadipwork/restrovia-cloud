@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ApiError, errorMessage, ownerApi } from '@/lib/api-client';
 import { timeAgo } from '@/lib/display';
+import { TablePageCard, type TablePage } from './table-page';
 
 type Code = {
   id: string;
@@ -57,6 +58,7 @@ type Overview = {
       store_name: string;
       gateway: { connection: string; ordering: string; domain: string | null };
       design: { header?: string; footer?: string; accent?: string; wifi?: string };
+      page?: Partial<TablePage> | null;
       tables: { id: string; number: string; floor: string | null; capacity: number | null }[];
       codes: Code[];
     }
@@ -64,7 +66,8 @@ type Overview = {
 
 type Action =
   | { type: 'enable'; code_id: string; enabled: boolean }
-  | { type: 'replace'; target: string };
+  | { type: 'replace'; target: string }
+  | { type: 'page'; page: TablePage };
 
 const key = (storeId: string) => ['owner', 'store', storeId, 'table-qr'];
 
@@ -387,6 +390,15 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
           <CardContent>{row('Counter', counter)}</CardContent>
         </Card>
       )}
+
+      <TablePageCard
+        key={data.synced_at}
+        stored={data.page}
+        storeName={data.store_name}
+        canEdit={canChange && data.role === 'owner'}
+        saving={change.isPending}
+        onSave={(page) => send([{ type: 'page', page }], 'Table page sent to the POS')}
+      />
 
       <ChangesCard changes={data.changes} />
 
