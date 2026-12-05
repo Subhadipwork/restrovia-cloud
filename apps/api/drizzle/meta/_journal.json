@@ -281,6 +281,13 @@
       "when": 1796464710002,
       "tag": "0039_table_qr_page",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796469837138,
+      "tag": "0040_gateway_enrollments",
+      "breakpoints": true
     }
   ]
 }

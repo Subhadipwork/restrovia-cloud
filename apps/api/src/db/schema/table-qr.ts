@@ -29,3 +29,18 @@ export const tableQrSnapshots = pgTable('table_qr_snapshots', {
   syncedAt: tstz('synced_at').notNull().defaultNow(),
   createdAt: createdAt(),
 });
+
+/**
+ * The ordering-gateway address Restrovia enrolled each store at. Kept so that enrolling again (a
+ * reinstall or a restored backup) keeps the same address, and the printed QR codes keep working.
+ * The credential is given to the POS once and never stored here.
+ */
+export const gatewayEnrollments = pgTable('gateway_enrollments', {
+  storeId: uuid('store_id')
+    .primaryKey()
+    .references(() => stores.id, { onDelete: 'cascade' }),
+  gatewayStoreId: text('gateway_store_id').notNull(),
+  domain: text('domain').notNull(),
+  enrolledAt: tstz('enrolled_at').notNull().defaultNow(),
+  createdAt: createdAt(),
+});
