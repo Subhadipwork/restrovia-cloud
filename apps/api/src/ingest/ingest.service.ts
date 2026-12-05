@@ -4,8 +4,10 @@ import {
   posBackupPayloadSchema,
   posMenuSnapshotSchema,
   posMenuSyncStateSchema,
+  posTableQrSnapshotSchema,
   type PosEvent,
 } from '@restrovia/shared';
+import { CryptoService } from '../crypto/crypto.service.js';
 import { DB, type Database } from '../db/database.module.js';
 import {
   menuSnapshots,
@@ -15,6 +17,7 @@ import {
   posBackups,
   stores,
   syncEvents,
+  tableQrSnapshots,
 } from '../db/schema/index.js';
 import type { PosDevice } from '../pos/pos-auth.guard.js';
 import { businessDate } from '../sales/business-date.js';
@@ -46,6 +49,7 @@ export class IngestService {
   constructor(
     @Inject(DB) private readonly db: Database,
     private readonly stats: StatsService,
+    private readonly crypto: CryptoService,
   ) {}
 
   /**
@@ -73,10 +77,11 @@ export class IngestService {
             type: event.type,
             entityType: event.entity_type,
             entityId: event.entity_id,
-            // A menu snapshot is kept in menu_snapshots; copying it here would only fill the table.
+            // Menu and Table QR snapshots are kept in their own tables; Table QR carries the links
+            // guests order with, which must not sit here unencrypted.
             payload: mapped
               ? mapped.snapshot
-              : event.entity_type === 'menu'
+              : event.entity_type === 'menu' || event.entity_type === 'table_qr'
                 ? null
                 : (event.payload ?? null),
           })
@@ -109,6 +114,13 @@ export class IngestService {
               occurredAt: new Date(backup.data.occurred_at),
             })
             .onConflictDoNothing();
+          continue;
+        }
+        if (event.entity_type === 'table_qr' && event.type === 'table_qr.snapshot') {
+          if (!(await this.applyTableQrSnapshot(tx, device, event))) {
+            result.rejected++;
+            this.log.warn(`Unusable table QR snapshot ${event.id} from device ${device.id}`);
+          }
           continue;
         }
         if (event.entity_type === 'menu' && MENU_EVENTS.has(event.type)) {
@@ -187,6 +199,38 @@ export class IngestService {
     });
 
     return result;
+  }
+
+  /** Keeps the store's newest Table QR state, links encrypted. False when the payload is unusable. */
+  private async applyTableQrSnapshot(tx: Tx, device: PosDevice, event: PosEvent): Promise<boolean> {
+    const snapshot = posTableQrSnapshotSchema.safeParse(event.payload);
+    if (!snapshot.success) return false;
+    const generatedAt = new Date(snapshot.data.generated_at);
+    const existing = await tx.query.tableQrSnapshots.findFirst({
+      where: eq(tableQrSnapshots.storeId, device.storeId),
+      columns: { posGeneratedAt: true },
+    });
+    if (existing && existing.posGeneratedAt > generatedAt) return true;
+    const links = Object.fromEntries(
+      snapshot.data.codes.filter((c) => c.link).map((c) => [c.id, c.link]),
+    );
+    const values = {
+      deviceId: device.id,
+      hash: snapshot.data.hash,
+      storeName: snapshot.data.store_name,
+      gateway: snapshot.data.gateway,
+      tables: snapshot.data.tables,
+      codes: snapshot.data.codes.map(({ link, ...code }) => ({ ...code, has_link: link !== null })),
+      linksEnc: this.crypto.encrypt(JSON.stringify(links)),
+      design: snapshot.data.design,
+      posGeneratedAt: generatedAt,
+      syncedAt: new Date(),
+    };
+    await tx
+      .insert(tableQrSnapshots)
+      .values({ storeId: device.storeId, ...values })
+      .onConflictDoUpdate({ target: tableQrSnapshots.storeId, set: values });
+    return true;
   }
 
   /** Keeps the store's newest menu, or its sync switches. False when the payload is unusable. */

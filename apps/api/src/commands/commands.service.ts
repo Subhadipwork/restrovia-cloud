@@ -81,11 +81,11 @@ export class CommandsService {
             gt(commands.expiresAt, new Date()),
             or(
               eq(commands.status, 'queued'),
-              // Menu changes are safe to hand out again (the POS answers a repeat from memory),
-              // so a POS that took them and then went offline gets them on its next poll.
+              // Menu and Table QR changes are safe to hand out again (the POS answers a repeat
+              // from memory), so a POS that took them and then went offline gets them on its next poll.
               and(
                 eq(commands.status, 'sent'),
-                eq(commands.type, 'menu.apply_changes'),
+                inArray(commands.type, ['menu.apply_changes', 'table_qr.apply']),
                 lt(commands.sentAt, new Date(Date.now() - REDELIVER_AFTER_MS)),
               ),
             ),

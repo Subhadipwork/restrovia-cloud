@@ -1,0 +1,29 @@
+import { jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import type { PosTableQrSnapshot } from '@restrovia/shared';
+import { bytea, createdAt, tstz } from './columns.js';
+import { posDevices, stores } from './stores.js';
+
+type Code = Omit<PosTableQrSnapshot['codes'][number], 'link'> & { has_link: boolean };
+
+/**
+ * The newest Table QR state a store's POS sent: its tables, QR codes and card design, so the owner
+ * portal can show and print them without asking the POS. The links guests open are kept encrypted.
+ */
+export const tableQrSnapshots = pgTable('table_qr_snapshots', {
+  storeId: uuid('store_id')
+    .primaryKey()
+    .references(() => stores.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').references(() => posDevices.id, { onDelete: 'set null' }),
+  hash: text('hash').notNull(),
+  storeName: text('store_name').notNull().default(''),
+  gateway: jsonb('gateway').$type<PosTableQrSnapshot['gateway']>().notNull(),
+  tables: jsonb('tables').$type<PosTableQrSnapshot['tables']>().notNull(),
+  codes: jsonb('codes').$type<Code[]>().notNull(),
+  /** JSON object of code ID → link, encrypted with the API's column key. */
+  linksEnc: bytea('links_enc').notNull(),
+  design: jsonb('design').$type<Record<string, unknown>>().notNull(),
+  /** When the POS built this snapshot; an older snapshot never replaces a newer one. */
+  posGeneratedAt: tstz('pos_generated_at').notNull(),
+  syncedAt: tstz('synced_at').notNull().defaultNow(),
+  createdAt: createdAt(),
+});

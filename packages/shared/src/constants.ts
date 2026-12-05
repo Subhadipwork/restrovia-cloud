@@ -185,6 +185,7 @@ export const COMMAND_TYPES = [
   'licence.refresh',
   'menu.set_availability',
   'menu.apply_changes',
+  'table_qr.apply',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -192,6 +193,9 @@ export const COMMAND_TTL_SECONDS = 60;
 
 /** Published menu changes wait this long for a POS that is offline (cleanup keeps commands 7 days). */
 export const MENU_CHANGE_TTL_SECONDS = 6 * 24 * 60 * 60;
+
+/** Table QR changes made in the owner portal wait as long as menu changes for an offline POS. */
+export const TABLE_QR_CHANGE_TTL_SECONDS = MENU_CHANGE_TTL_SECONDS;
 
 export const MENU_CHANGE_STATUSES = [
   'draft',
@@ -215,6 +219,7 @@ export const POS_EVENT_TYPES = [
   'order.status',
   'menu.snapshot',
   'menu.sync_state',
+  'table_qr.snapshot',
 ] as const;
 export type PosEventType = (typeof POS_EVENT_TYPES)[number];
 
