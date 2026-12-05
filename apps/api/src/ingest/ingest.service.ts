@@ -223,6 +223,7 @@ export class IngestService {
       codes: snapshot.data.codes.map(({ link, ...code }) => ({ ...code, has_link: link !== null })),
       linksEnc: this.crypto.encrypt(JSON.stringify(links)),
       design: snapshot.data.design,
+      page: snapshot.data.page ?? null,
       posGeneratedAt: generatedAt,
       syncedAt: new Date(),
     };

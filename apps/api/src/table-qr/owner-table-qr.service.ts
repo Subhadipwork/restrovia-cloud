@@ -65,6 +65,7 @@ export class OwnerTableQrService {
       store_name: row.storeName,
       gateway: row.gateway,
       design: row.design,
+      page: row.page,
       tables: row.tables,
       codes: row.codes.map(({ has_link: _hasLink, ...code }) => ({
         ...code,
@@ -80,7 +81,7 @@ export class OwnerTableQrService {
       throw new ForbiddenException({ error: 'addon_required', addon: 'table_qr' });
     }
     const ownerOnly = actions.some(
-      (a) => a.type === 'design' || (a.type === 'replace' && a.target === 'all'),
+      (a) => a.type === 'design' || a.type === 'page' || (a.type === 'replace' && a.target === 'all'),
     );
     if (ownerOnly && role !== 'owner') throw new ForbiddenException({ error: 'owner_only' });
 

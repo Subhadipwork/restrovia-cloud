@@ -257,6 +257,39 @@ describe('Outlet → Table QR in the owner portal', () => {
     await post(owner, [{ type: 'replace', target: 'all' }]).expect(201);
   });
 
+  it('shows the table page from the POS and lets only owners change it', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const page = { enabled: true, title: 'Maple', buttons: ['order', 'wifi'], fssai: '12345678901234' };
+    await send(pos, snapshot(new Date(), { page }));
+    const manager = await ownerOf(pos.storeId, 'manager');
+    const res = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body.page).toMatchObject(page);
+
+    const action = [{ type: 'page', page: { ...page, title: 'Maple Cafe' } }];
+    await manager
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send({ actions: action })
+      .expect(403);
+    const owner = await ownerOf(pos.storeId);
+    await owner
+      .post(`/api/owner/stores/${pos.storeId}/table-qr/changes`)
+      .set(CSRF)
+      .send({ actions: action })
+      .expect(201);
+    const command = await takeCommand(pos);
+    expect(command.payload).toMatchObject({ actions: action });
+  });
+
+  it('accepts a snapshot from an older POS without a table page', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    expect(await send(pos, snapshot())).toMatchObject({ accepted: 1, rejected: 0 });
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body.page).toBeNull();
+  });
+
   it('refuses changes before the POS has sent Table QR', async () => {
     const pos = (await registerPos(app)) as Pos;
     await allowTableQr(pos.storeId);

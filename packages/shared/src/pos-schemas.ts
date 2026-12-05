@@ -180,6 +180,8 @@ export const posTableQrSnapshotSchema = z.object({
     )
     .max(2_001),
   design: z.record(z.string(), z.unknown()),
+  /** The table page settings; older POS versions don't send it. */
+  page: z.record(z.string(), z.unknown()).optional(),
 });
 export type PosTableQrSnapshot = z.infer<typeof posTableQrSnapshotSchema>;
 
@@ -188,6 +190,7 @@ export const tableQrActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('enable'), code_id: z.string().min(1).max(100), enabled: z.boolean() }),
   z.object({ type: z.literal('replace'), target: z.string().min(1).max(100) }),
   z.object({ type: z.literal('design'), design: z.record(z.string(), z.unknown()) }),
+  z.object({ type: z.literal('page'), page: z.record(z.string(), z.unknown()) }),
 ]);
 export type TableQrAction = z.infer<typeof tableQrActionSchema>;
 
