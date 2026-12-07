@@ -224,6 +224,8 @@ export class IngestService {
       linksEnc: this.crypto.encrypt(JSON.stringify(links)),
       design: snapshot.data.design,
       page: snapshot.data.page ?? null,
+      ordering: snapshot.data.ordering ?? null,
+      rules: snapshot.data.rules ?? null,
       posGeneratedAt: generatedAt,
       syncedAt: new Date(),
     };

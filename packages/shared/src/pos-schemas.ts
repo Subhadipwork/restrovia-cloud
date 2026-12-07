@@ -144,6 +144,18 @@ export const posMenuSyncStateSchema = z.object({
 });
 export type PosMenuSyncState = z.infer<typeof posMenuSyncStateSchema>;
 
+/** The ordering page guests see after scanning a code (FloCafe's ordering site settings). */
+export const tableQrOrderingSchema = z.object({
+  mode: z.enum(['order', 'menu_only']),
+  pay_note: z.string().max(300),
+  call_waiter: z.boolean(),
+  request_bill: z.boolean(),
+  counter_ordering: z.boolean(),
+  ask_name: z.boolean(),
+  ask_phone: z.boolean(),
+});
+export type TableQrOrdering = z.infer<typeof tableQrOrderingSchema>;
+
 /** Payload of a `table_qr.snapshot` event (entity_type `table_qr`): the POS's tables and QR codes. */
 export const posTableQrSnapshotSchema = z.object({
   version: z.literal(1),
@@ -162,6 +174,8 @@ export const posTableQrSnapshotSchema = z.object({
         number: z.string().max(100),
         floor: z.string().max(100).nullable(),
         capacity: z.number().int().nullable(),
+        /** False for a removed table the owner can restore; older POS versions send active ones only. */
+        active: z.boolean().default(true),
       }),
     )
     .max(2_000),
@@ -182,8 +196,20 @@ export const posTableQrSnapshotSchema = z.object({
   design: z.record(z.string(), z.unknown()),
   /** The table page settings; older POS versions don't send it. */
   page: z.record(z.string(), z.unknown()).optional(),
+  /** What guests can do on the ordering page; older POS versions don't send it. */
+  ordering: tableQrOrderingSchema.optional().catch(undefined),
+  /** Restrovia's Table QR rules; older POS versions don't send them. */
+  rules: z.object({ only_tables_in_use: z.boolean() }).optional().catch(undefined),
 });
 export type PosTableQrSnapshot = z.infer<typeof posTableQrSnapshotSchema>;
+
+/** FloCafe's table id format; the portal makes the id of a table it adds. */
+export const POS_TABLE_ID = /^tbl-[0-9a-f]{8}$/;
+
+const tableName = z.string().trim().min(1).max(100);
+const floorName = z.string().trim().min(1).max(100);
+const seats = z.number().int().min(1).max(999);
+const posTableId = z.string().min(1).max(100);
 
 /** One change an owner makes to Table QR in the portal; the POS applies it. */
 export const tableQrActionSchema = z.discriminatedUnion('type', [
@@ -191,6 +217,26 @@ export const tableQrActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('replace'), target: z.string().min(1).max(100) }),
   z.object({ type: z.literal('design'), design: z.record(z.string(), z.unknown()) }),
   z.object({ type: z.literal('page'), page: z.record(z.string(), z.unknown()) }),
+  z.object({
+    type: z.literal('table.create'),
+    table_id: z.string().regex(POS_TABLE_ID),
+    number: tableName,
+    floor: floorName.nullable().optional(),
+    capacity: seats.optional(),
+  }),
+  z.object({
+    type: z.literal('table.update'),
+    table_id: posTableId,
+    number: tableName.optional(),
+    floor: floorName.nullable().optional(),
+    capacity: seats.optional(),
+  }),
+  z.object({ type: z.literal('table.remove'), table_id: posTableId }),
+  z.object({ type: z.literal('table.restore'), table_id: posTableId }),
+  z.object({ type: z.literal('floor.rename'), from: floorName, to: floorName }),
+  z.object({ type: z.literal('ordering'), ordering: tableQrOrderingSchema.partial() }),
+  z.object({ type: z.literal('rules'), only_tables_in_use: z.boolean() }),
+  z.object({ type: z.literal('connect') }),
 ]);
 export type TableQrAction = z.infer<typeof tableQrActionSchema>;
 
