@@ -60,8 +60,8 @@ async function ownerOf(storeId: string, role: 'owner' | 'manager' = 'owner') {
   return agent;
 }
 
-async function allowTableQr(storeId: string) {
-  const [addon] = await db.select().from(schema.addons).where(eq(schema.addons.code, 'table_qr'));
+async function allowTableQr(storeId: string, code = 'table_qr') {
+  const [addon] = await db.select().from(schema.addons).where(eq(schema.addons.code, code));
   await db
     .insert(schema.storeAddons)
     .values({ storeId, addonId: addon.id, status: 'active', source: 'free' });
@@ -405,6 +405,52 @@ describe('Outlet → Table QR in the owner portal', () => {
     const owner = await ownerOf(pos.storeId);
     const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
     expect(res.body).toMatchObject({ synced: true, ordering: null, rules: null });
+  });
+
+  it('shows the loyalty card and lets only owners with the add-on change it', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const programme = {
+      enabled: true,
+      name: 'Maple Rewards',
+      colour: '#c2410c',
+      min_bill: 200,
+      one_per_day: true,
+      expiry_days: 60,
+      tiers: [
+        { stamps: 5, reward: 'Free coffee', amount: 120 },
+        { stamps: 10, reward: 'Free dessert', amount: 200 },
+      ],
+    };
+    const loyalty = { allowed: false, programme, members: 12, rewards_ready: 3 };
+    await send(pos, snapshot(new Date(), { loyalty }));
+    const owner = await ownerOf(pos.storeId);
+    let res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ loyalty, loyalty_addon: false });
+
+    const post = (agent: ReturnType<typeof request.agent>, actions: unknown[]) =>
+      agent.post(`/api/owner/stores/${pos.storeId}/table-qr/changes`).set(CSRF).send({ actions });
+    const change = [{ type: 'loyalty', programme }];
+    res = await post(owner, change).expect(403);
+    expect(res.body).toMatchObject({ error: 'addon_required', addon: 'loyalty_card' });
+    await allowTableQr(pos.storeId, 'loyalty_card');
+    await post(await ownerOf(pos.storeId, 'manager'), change).expect(403);
+    const unordered = { ...programme, tiers: [...programme.tiers].reverse() };
+    await post(owner, [{ type: 'loyalty', programme: unordered }]).expect(400);
+    await post(owner, [{ type: 'loyalty', programme: { ...programme, tiers: [] } }]).expect(400);
+    await post(owner, change).expect(201);
+    const command = await takeCommand(pos);
+    expect(command.payload.actions).toEqual(change);
+    res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body.loyalty_addon).toBe(true);
+  });
+
+  it('keeps a snapshot whose loyalty card it cannot read', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await send(pos, snapshot(new Date(), { loyalty: { allowed: true, programme: { name: 1 } } }));
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ synced: true, loyalty: null });
   });
 
   it('refuses changes before the POS has sent Table QR', async () => {
