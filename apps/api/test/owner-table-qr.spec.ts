@@ -387,6 +387,16 @@ describe('Outlet → Table QR in the owner portal', () => {
     await post(owner, change).expect(201);
   });
 
+  it('keeps the stored ordering page when a later snapshot leaves it out', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    const rules = { only_tables_in_use: false };
+    await send(pos, snapshot(new Date(Date.now() - 60_000), { ordering: ORDERING, rules }));
+    await send(pos, snapshot());
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ ordering: ORDERING, rules });
+  });
+
   it('keeps a snapshot whose ordering page it cannot read', async () => {
     const pos = (await registerPos(app)) as Pos;
     expect(

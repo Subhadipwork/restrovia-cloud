@@ -224,8 +224,9 @@ export class IngestService {
       linksEnc: this.crypto.encrypt(JSON.stringify(links)),
       design: snapshot.data.design,
       page: snapshot.data.page ?? null,
-      ordering: snapshot.data.ordering ?? null,
-      rules: snapshot.data.rules ?? null,
+      // An older POS (or a value the cloud can't read) leaves these out; keep what was stored.
+      ...(snapshot.data.ordering && { ordering: snapshot.data.ordering }),
+      ...(snapshot.data.rules && { rules: snapshot.data.rules }),
       posGeneratedAt: generatedAt,
       syncedAt: new Date(),
     };
