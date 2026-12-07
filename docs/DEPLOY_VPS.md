@@ -131,7 +131,7 @@ WHATSAPP_PHONE_NUMBER_ID=
 WHATSAPP_LEAD_OFFER_TEMPLATE=restrovia_lead_offer
 WHATSAPP_LEAD_OFFER_IMAGE_URL=
 # Table QR ordering gateway (docs/GATEWAY.md). Same value as the gateway's GATEWAY_ENROLLMENT_TOKEN.
-GATEWAY_URL=https://order.restrovia.in
+GATEWAY_URL=https://gateway.restrovia.in
 GATEWAY_ENROLLMENT_TOKEN=
 # Public Mapbox token (pk.) for the admin lead map, built into the admin panel.
 MAPBOX_PUBLIC_TOKEN=

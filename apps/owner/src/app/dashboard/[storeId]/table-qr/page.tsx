@@ -8,7 +8,7 @@ export default async function TableQrPage({ params }: { params: Promise<{ storeI
   return (
     <PageContainer
       pageTitle='Table QR'
-      pageDescription='The QR codes on your tables: switch them on or off, replace them, and print cards.'
+      pageDescription='Your tables and their QR codes: add and edit tables, print cards, and choose what guests can do.'
     >
       <TableQrScreen storeId={storeId} />
     </PageContainer>
