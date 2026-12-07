@@ -4,10 +4,14 @@ Guests who scan a Table QR code reach the café's POS through the ordering gatew
 FloCafe's reference gateway in the `gateway/` folder of `restrovia-pos`; Restrovia runs one per
 environment:
 
-| Environment | Gateway host           | Free café names                              | Restrovia Cloud        |
-| ----------- | ---------------------- | -------------------------------------------- | ---------------------- |
-| Production  | `order.restrovia.in`   | `<café>-<4 characters>.order.restrovia.in`   | `cloud.restrovia.in`   |
-| Development | `order.restrovia.shop` | `<café>-<4 characters>.order.restrovia.shop` | `cloud.restrovia.shop` |
+| Environment | Gateway address          | Free café names                              | Restrovia Cloud        |
+| ----------- | ------------------------ | -------------------------------------------- | ---------------------- |
+| Production  | `gateway.restrovia.in`   | `<café>-<4 characters>.order.restrovia.in`   | `cloud.restrovia.in`   |
+| Development | `gateway.restrovia.shop` | `<café>-<4 characters>.order.restrovia.shop` | `cloud.restrovia.shop` |
+
+The gateway address (`GATEWAY_HOST`) and the parent of café names (`GATEWAY_FREE_DOMAIN`) must be
+different names, neither under the other. The gateway answers enrolment, POS connections and its
+admin API only on its own address, and refuses any café name under it.
 
 ## How a café connects
 
@@ -68,7 +72,7 @@ leaves an existing file alone:
 
 ```sh
 [ -e /srv/restrovia/env/gateway.env ] || { umask 077; cat > /srv/restrovia/env/gateway.env <<ENV
-GATEWAY_HOST=order.restrovia.in
+GATEWAY_HOST=gateway.restrovia.in
 GATEWAY_FREE_DOMAIN=order.restrovia.in
 GATEWAY_PORT=8787
 GATEWAY_BIND=127.0.0.1
@@ -102,17 +106,17 @@ restart the API (it reads `cloud.env` at every start). Each line is replaced whe
 ENV=/srv/restrovia/env/cloud.env
 TOKEN=$(grep '^GATEWAY_ENROLLMENT_TOKEN=' /srv/restrovia/env/gateway.env | cut -d= -f2)
 set_env() { grep -q "^$1=" "$ENV" && sed -i "s|^$1=.*|$1=$2|" "$ENV" || printf '\n%s=%s\n' "$1" "$2" >> "$ENV"; }
-set_env GATEWAY_URL https://order.restrovia.in
+set_env GATEWAY_URL https://gateway.restrovia.in
 set_env GATEWAY_ENROLLMENT_TOKEN "$TOKEN"
 sudo -u deploy bash -lc '/srv/restrovia/cloud/ops/deploy.sh --check && pm2 restart restrovia-api'
 ```
 
 ## DNS and certificates
 
-- In Cloudflare, `order` and `*.order` are A records to the server, **DNS only** (grey cloud).
-  Cloudflare's free certificate covers one level (`*.restrovia.in`), not `*.order.restrovia.in`:
-  proxied, every café page shows phones a certificate error. Both records carry a comment saying
-  so.
+- In Cloudflare, `gateway`, `order` and `*.order` are A records to the server, **DNS only** (grey
+  cloud). Cloudflare's free certificate covers one level (`*.restrovia.in`), not
+  `*.order.restrovia.in`: proxied, every café page shows phones a certificate error. Each record
+  carries a comment saying so.
 - Caddy asks the gateway before it issues a café's certificate (on-demand TLS), so it only issues
   for cafés the gateway knows. In the global options block at the top of `/etc/caddy/Caddyfile`,
   next to the existing `servers` block:
@@ -126,7 +130,7 @@ sudo -u deploy bash -lc '/srv/restrovia/cloud/ops/deploy.sh --check && pm2 resta
 - `/etc/caddy/sites/restrovia-gateway.caddy`:
 
   ```caddy
-  order.restrovia.in {
+  gateway.restrovia.in {
   	reverse_proxy 127.0.0.1:8787
   }
 
@@ -138,7 +142,7 @@ sudo -u deploy bash -lc '/srv/restrovia/cloud/ops/deploy.sh --check && pm2 resta
   }
   ```
 
-  A café that connects its own domain (a CNAME to `order.restrovia.in`) also needs a catch-all
+  A café that connects its own domain (a CNAME to `gateway.restrovia.in`) also needs a catch-all
   `https://` site with `tls { on_demand }`. Leave it out until a café asks: on a shared Caddy it
   answers for every host no other site claims.
 
@@ -149,7 +153,7 @@ sudo -u deploy bash -lc '/srv/restrovia/cloud/ops/deploy.sh --check && pm2 resta
   cd / && sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
   ```
 
-  `order.restrovia.in` gets its certificate at the reload; a café's name gets one on its first
+  `gateway.restrovia.in` gets its certificate at the reload; a café's name gets one on its first
   visit.
 
 ## Updating
@@ -165,12 +169,12 @@ sudo -u deploy bash -lc 'cd /srv/restrovia/gateway && git pull --ff-only && cd g
 - Back up `/srv/restrovia/gateway-data/stores.json` with the database backup. Losing it disconnects
   every café until it enrols again (the POS does that by itself after a restore; otherwise press
   Connect in the POS under Settings → Online ordering).
-- Health: `curl https://order.restrovia.in/healthz` answers `{"ok":true}`.
+- Health: `curl https://gateway.restrovia.in/healthz` answers `{"ok":true}`.
 - Cafés on the gateway, and a certificate refused for an unknown name (`403`):
 
   ```sh
   ADMIN=$(grep '^GATEWAY_ADMIN_TOKEN=' /srv/restrovia/env/gateway.env | cut -d= -f2)
-  curl -s -H "Authorization: Bearer $ADMIN" https://order.restrovia.in/v1/admin/stores
+  curl -s -H "Authorization: Bearer $ADMIN" https://gateway.restrovia.in/v1/admin/stores
   KEY=$(grep '^GATEWAY_TLS_ASK_KEY=' /srv/restrovia/env/gateway.env | cut -d= -f2)
   curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:8787/v1/tls/allow?key=$KEY&domain=nobody.order.restrovia.in"
   ```
@@ -179,5 +183,6 @@ sudo -u deploy bash -lc 'cd /srv/restrovia/gateway && git pull --ff-only && cd g
 
 ## Development
 
-The development server (`restrovia.shop`) runs the same way with `order.restrovia.shop`, its own
-three secrets, and `GATEWAY_URL=https://order.restrovia.shop` in the development API's settings.
+The development server (`restrovia.shop`) runs the same way with `GATEWAY_HOST=gateway.restrovia.shop`,
+`GATEWAY_FREE_DOMAIN=order.restrovia.shop`, its own three secrets, and
+`GATEWAY_URL=https://gateway.restrovia.shop` in the development API's settings.
