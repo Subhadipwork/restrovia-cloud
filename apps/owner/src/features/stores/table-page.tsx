@@ -218,8 +218,7 @@ export function TablePageCard({
             );
           })}
           <p className='text-muted-foreground text-xs'>
-            Call waiter and Request bill also need to be on in the POS under Settings → Online
-            ordering.
+            Call waiter and Request bill also need to be on under Ordering above.
           </p>
         </fieldset>
 

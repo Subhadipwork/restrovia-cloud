@@ -134,6 +134,26 @@ async function answer(pos: Pos, commandId: string, ok: boolean) {
   }).expect(200);
 }
 
+async function answerWith(pos: Pos, commandId: string, result: Record<string, unknown>) {
+  await posCall(app, pos, 'POST', `/api/pos/commands/${commandId}/result`, {
+    version: 1,
+    correlation_id: commandId,
+    ok: true,
+    result,
+    completed_at: new Date().toISOString(),
+  }).expect(200);
+}
+
+const ORDERING = {
+  mode: 'order',
+  pay_note: 'Pay at the counter',
+  call_waiter: true,
+  request_bill: true,
+  counter_ordering: false,
+  ask_name: false,
+  ask_phone: false,
+};
+
 describe('Table QR snapshot from the POS', () => {
   it('keeps the newest snapshot with links encrypted, never in sync_events', async () => {
     const pos = (await registerPos(app)) as Pos;
@@ -288,6 +308,103 @@ describe('Outlet → Table QR in the owner portal', () => {
     const owner = await ownerOf(pos.storeId);
     const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
     expect(res.body.page).toBeNull();
+  });
+
+  it('lets owners and managers set up tables, showing them waiting and then refused', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const removed = { id: 't9', number: 'T9', floor: 'Roof', capacity: 2, active: false };
+    await send(pos, snapshot(new Date(), { tables: [...snapshot().tables, removed] }));
+    const manager = await ownerOf(pos.storeId, 'manager');
+    const post = (actions: unknown[]) =>
+      manager.post(`/api/owner/stores/${pos.storeId}/table-qr/changes`).set(CSRF).send({ actions });
+
+    const listed = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(listed.body.tables.map((t: { active: boolean }) => t.active)).toEqual([true, true, false]);
+
+    const create = { type: 'table.create', table_id: 'tbl-0000abcd', number: 'T3', floor: 'Ground', capacity: 4 };
+    const actions = [
+      create,
+      { type: 'table.update', table_id: 't1', number: 'T10', capacity: 6 },
+      { type: 'table.remove', table_id: 't2' },
+      { type: 'table.restore', table_id: 't9' },
+      { type: 'floor.rename', from: 'Roof', to: 'Terrace' },
+    ];
+    await post(actions).expect(201);
+
+    expect((await post([{ ...create, number: 'T1' }]).expect(409)).body).toMatchObject({
+      error: 'table_exists',
+    });
+    expect((await post([{ ...create, number: 'T9' }]).expect(409)).body).toMatchObject({
+      error: 'table_removed',
+    });
+    await post([create, { ...create, table_id: 'tbl-0000abce' }]).expect(409);
+    await post([{ ...create, table_id: 'T3' }]).expect(400);
+    await post([{ ...create, capacity: 0 }]).expect(400);
+    expect(
+      (await post([{ type: 'table.remove', table_id: 'missing' }]).expect(404)).body,
+    ).toMatchObject({ error: 'table_not_found' });
+
+    const waiting = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(waiting.body.waiting).toEqual(actions);
+
+    const command = await takeCommand(pos);
+    expect(command.payload).toMatchObject({ actions });
+    await answerWith(pos, command.id, {
+      applied: 4,
+      refused: [{ action: 2, error: 'Table T2 has an open order' }],
+    });
+    const done = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(done.body.waiting).toEqual([]);
+    expect(done.body.changes[0]).toMatchObject({
+      status: 'applied',
+      refused: [{ action: { type: 'table.remove', table_id: 't2' }, error: 'Table T2 has an open order' }],
+    });
+  });
+
+  it('shows the ordering page and rules, and lets only owners change them', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const rules = { only_tables_in_use: true };
+    await send(pos, snapshot(new Date(), { ordering: ORDERING, rules }));
+    const manager = await ownerOf(pos.storeId, 'manager');
+    const res = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ ordering: ORDERING, rules });
+
+    const post = (agent: ReturnType<typeof request.agent>, actions: unknown[]) =>
+      agent.post(`/api/owner/stores/${pos.storeId}/table-qr/changes`).set(CSRF).send({ actions });
+    const change = [
+      { type: 'ordering', ordering: { mode: 'menu_only', call_waiter: false } },
+      { type: 'rules', only_tables_in_use: false },
+    ];
+    await post(manager, change.slice(0, 1)).expect(403);
+    await post(manager, change.slice(1)).expect(403);
+    await post(manager, [{ type: 'connect' }]).expect(201);
+    const connecting = await manager.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(connecting.body.waiting).toEqual([{ type: 'connect' }]);
+    const owner = await ownerOf(pos.storeId);
+    await post(owner, [{ type: 'ordering', ordering: { mode: 'takeaway' } }]).expect(400);
+    await post(owner, change).expect(201);
+  });
+
+  it('keeps the stored ordering page when a later snapshot leaves it out', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    const rules = { only_tables_in_use: false };
+    await send(pos, snapshot(new Date(Date.now() - 60_000), { ordering: ORDERING, rules }));
+    await send(pos, snapshot());
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ ordering: ORDERING, rules });
+  });
+
+  it('keeps a snapshot whose ordering page it cannot read', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    expect(
+      await send(pos, snapshot(new Date(), { ordering: { mode: 'party' }, rules: { only_tables_in_use: 'x' } })),
+    ).toMatchObject({ accepted: 1, rejected: 0 });
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ synced: true, ordering: null, rules: null });
   });
 
   it('refuses changes before the POS has sent Table QR', async () => {
