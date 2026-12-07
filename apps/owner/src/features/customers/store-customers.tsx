@@ -29,6 +29,7 @@ import { formatDateTime, formatMoney, timeAgo } from '@/lib/display';
 import { useStores } from '../stores/api';
 import {
   type CustomerFilters,
+  type StoreLoyaltyCard,
   storeCustomersCsvUrl,
   useEraseCustomer,
   useStoreCustomer,
@@ -41,13 +42,15 @@ export function useCustomerFilters(): [CustomerFilters, (next: Partial<CustomerF
     q: parseAsString,
     segment: parseAsString,
     removed: parseAsString,
-    sort: parseAsString
+    sort: parseAsString,
+    loyalty: parseAsString
   });
   const filters = {
     q: params.q ?? undefined,
     segment: (params.segment ?? undefined) as CustomerFilters['segment'],
     removed: (params.removed ?? undefined) as CustomerFilters['removed'],
-    sort: (params.sort ?? undefined) as CustomerFilters['sort']
+    sort: (params.sort ?? undefined) as CustomerFilters['sort'],
+    loyalty: params.loyalty === 'members' ? ('members' as const) : undefined
   };
   const update = useCallback(
     (next: Partial<CustomerFilters>) =>
@@ -96,9 +99,23 @@ export function StoreCustomersScreen({ storeId }: { storeId: string }) {
         onChange={setFilters}
         csvHref={isOwner ? storeCustomersCsvUrl(storeId) : undefined}
       />
-      <p className='text-sm font-medium'>
-        {first.total.toLocaleString('en-IN')} {first.total === 1 ? 'customer' : 'customers'}
-      </p>
+      <div className='flex flex-wrap items-center gap-2'>
+        <p className='text-sm font-medium'>
+          {first.total.toLocaleString('en-IN')}{' '}
+          {filters.loyalty === 'members'
+            ? first.total === 1
+              ? 'stamp card member'
+              : 'stamp card members'
+            : first.total === 1
+              ? 'customer'
+              : 'customers'}
+        </p>
+        {filters.loyalty === 'members' && (
+          <Button variant='ghost' size='sm' onClick={() => setFilters({ loyalty: undefined })}>
+            Show all customers
+          </Button>
+        )}
+      </div>
       <Card className='py-0'>
         <CardContent className='px-0'>
           {rows.length === 0 ? (
@@ -112,6 +129,7 @@ export function StoreCustomersScreen({ storeId }: { storeId: string }) {
                   phone={c.phone}
                   lines={[
                     visitLine(c.visit_count, c.last_visit_at),
+                    ...(c.loyalty_card ? [stampLine(c.loyalty_card)] : []),
                     ...(c.outlets_count > 1 ? [`${c.outlets_count} outlets`] : [])
                   ]}
                   amount={formatMoney(c.total_spend, currency)}
@@ -212,6 +230,28 @@ function StoreCustomerSheet({
               <Field label='Loyalty points' value={Number(c.loyalty_points).toLocaleString('en-IN')} />
               <Field label='Status' value={c.is_active ? 'Active' : 'Inactive on the POS'} />
             </dl>
+            {c.loyalty_card && (
+              <div className='rounded-lg border p-3'>
+                <p className='font-medium'>Stamp card</p>
+                <dl className='mt-2 grid grid-cols-2 gap-x-4 gap-y-2'>
+                  <Field label='Stamps on the card' value={String(c.loyalty_card.stamps)} />
+                  <Field label='All stamps' value={String(c.loyalty_card.total_stamps)} />
+                  <Field label='Rewards ready' value={String(c.loyalty_card.rewards_ready)} />
+                  <Field label='Rewards used' value={String(c.loyalty_card.rewards_used)} />
+                  <Field
+                    label='Joined'
+                    value={`${formatDateTime(c.loyalty_card.joined_at, timeZone)}${
+                      c.loyalty_card.source ? ` · ${SOURCES[c.loyalty_card.source] ?? c.loyalty_card.source}` : ''
+                    }`}
+                  />
+                  <Field
+                    label='Last stamp'
+                    value={formatDateTime(c.loyalty_card.last_stamp_at, timeZone)}
+                  />
+                  <Field label='WhatsApp offers' value={c.loyalty_card.offers ? 'Yes' : 'No'} />
+                </dl>
+              </div>
+            )}
             {c.top_items.length > 0 && (
               <div>
                 <p className='text-muted-foreground mb-1 text-xs'>Orders most</p>
@@ -287,6 +327,16 @@ function StoreCustomerSheet({
       </SheetContent>
     </Sheet>
   );
+}
+
+const SOURCES: Record<string, string> = {
+  table_page: 'from the table QR',
+  receipt: 'from a receipt QR'
+};
+
+function stampLine(card: StoreLoyaltyCard): string {
+  const stamps = `${card.stamps} ${card.stamps === 1 ? 'stamp' : 'stamps'}`;
+  return card.rewards_ready > 0 ? `${stamps} · ${card.rewards_ready} ready` : stamps;
 }
 
 function Field({ label, value }: { label: string; value: string | null }) {

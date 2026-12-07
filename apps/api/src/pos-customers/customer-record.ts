@@ -30,6 +30,7 @@ const posTime = z
 const optionalTime = posTime.nullable().optional().default(null);
 const amount = z.number().finite().min(-1e11).max(1e11);
 const id = z.string().min(1).max(128);
+const count = z.number().int().min(0).max(1_000_000);
 const rev = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 const removedRecord = z.object({ id, rev, removed_on_pos: z.literal(true) });
@@ -55,6 +56,20 @@ const fullRecord = z.object({
     .refine((t) => Object.keys(t).length <= 100, 'too many tags')
     .default({}),
   top_items: z.array(z.string().max(200)).max(5).default([]),
+  loyalty_card: z
+    .object({
+      stamps: count,
+      total_stamps: count,
+      rewards_ready: count,
+      rewards_used: count,
+      offers: z.boolean(),
+      source: z.string().max(32).nullable(),
+      joined_at: optionalTime,
+      last_stamp_at: optionalTime,
+    })
+    .nullable()
+    .optional()
+    .default(null),
 });
 
 export const syncBatchSchema = z
