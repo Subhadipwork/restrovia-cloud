@@ -4,9 +4,9 @@ Guests who scan a Table QR code reach the café's POS through the ordering gatew
 FloCafe's reference gateway in the `gateway/` folder of `restrovia-pos`; Restrovia runs one per
 environment:
 
-| Environment | Gateway host | Free café names | Restrovia Cloud |
-| --- | --- | --- | --- |
-| Production | `order.restrovia.in` | `<café>-<4 characters>.order.restrovia.in` | `cloud.restrovia.in` |
+| Environment | Gateway host           | Free café names                              | Restrovia Cloud        |
+| ----------- | ---------------------- | -------------------------------------------- | ---------------------- |
+| Production  | `order.restrovia.in`   | `<café>-<4 characters>.order.restrovia.in`   | `cloud.restrovia.in`   |
 | Development | `order.restrovia.shop` | `<café>-<4 characters>.order.restrovia.shop` | `cloud.restrovia.shop` |
 
 ## How a café connects
@@ -26,44 +26,96 @@ Open enrolment stays off.
 ## Install (production VPS, PM2)
 
 Same layout as [DEPLOY_VPS.md](DEPLOY_VPS.md): code in `/srv/restrovia`, settings in
-`/srv/restrovia/env`, processes run as `deploy`.
+`/srv/restrovia/env`, processes run as `deploy`. Run the commands as root.
+
+| What                                                       | Where                                                                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Code (restrovia-pos `main`, only `gateway/` and `shared/`) | `/srv/restrovia/gateway`                                                               |
+| Settings                                                   | `/srv/restrovia/env/gateway.env`                                                       |
+| Cafés on the gateway                                       | `/srv/restrovia/gateway-data/stores.json`                                              |
+| Process                                                    | PM2 `restrovia-gateway` on `127.0.0.1:8787`                                            |
+| HTTPS                                                      | Caddy: `on_demand_tls` in the global block, `/etc/caddy/sites/restrovia-gateway.caddy` |
+
+### 1. Read-only deploy key
+
+`restrovia-pos` is a private repository, so the server clones it with its own read-only key:
 
 ```sh
-# The gateway is built with restrovia-pos's shared/ folder, so check out both folders.
-sudo -u deploy git clone --filter=blob:none --sparse https://github.com/Subhadipwork/restrovia-pos.git /srv/restrovia/gateway
-cd /srv/restrovia/gateway
-sudo -u deploy git sparse-checkout set gateway shared
-sudo -u deploy git checkout production
-cd gateway && sudo -u deploy npm ci && sudo -u deploy npm run build
+sudo -u deploy bash -lc 'ssh-keygen -t ed25519 -f ~/.ssh/restrovia_pos_read -N "" -C restrovia-gateway-read && cat ~/.ssh/restrovia_pos_read.pub'
 ```
 
-`/srv/restrovia/env/gateway.env` (mode 600, owner `deploy`):
+Add the printed public key to restrovia-pos under Settings → Deploy keys, with write access off.
+
+### 2. Clone and build
+
+The gateway is built with restrovia-pos's `shared/` folder, so the sparse checkout takes both
+folders. The POS app itself is not downloaded.
 
 ```sh
+install -d -o deploy -g deploy -m 755 /srv/restrovia/gateway
+install -d -o deploy -g deploy -m 700 /srv/restrovia/gateway-data
+sudo -u deploy bash -lc 'export GIT_SSH_COMMAND="ssh -i ~/.ssh/restrovia_pos_read -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  git clone --filter=blob:none --sparse --branch main git@github.com:Subhadipwork/restrovia-pos.git /srv/restrovia/gateway
+  cd /srv/restrovia/gateway && git sparse-checkout set gateway shared
+  git config core.sshCommand "ssh -i ~/.ssh/restrovia_pos_read -o IdentitiesOnly=yes"'
+sudo -u deploy bash -lc 'cd /srv/restrovia/gateway/gateway && npm ci && npm run build'
+```
+
+### 3. Settings
+
+`/srv/restrovia/env/gateway.env` (mode 600, owner `deploy`), with three new secrets. The command
+leaves an existing file alone:
+
+```sh
+[ -e /srv/restrovia/env/gateway.env ] || { umask 077; cat > /srv/restrovia/env/gateway.env <<ENV
 GATEWAY_HOST=order.restrovia.in
 GATEWAY_FREE_DOMAIN=order.restrovia.in
 GATEWAY_PORT=8787
 GATEWAY_BIND=127.0.0.1
 GATEWAY_DATA_DIR=/srv/restrovia/gateway-data
 GATEWAY_TRUST_PROXY=true
-# openssl rand -hex 24 for each. GATEWAY_ENROLLMENT_TOKEN also goes in cloud.env.
-GATEWAY_ENROLLMENT_TOKEN=
-GATEWAY_TLS_ASK_KEY=
-GATEWAY_ADMIN_TOKEN=
+GATEWAY_ENROLLMENT_TOKEN=$(openssl rand -hex 24)
+GATEWAY_TLS_ASK_KEY=$(openssl rand -hex 24)
+GATEWAY_ADMIN_TOKEN=$(openssl rand -hex 24)
+ENV
+chown deploy:deploy /srv/restrovia/env/gateway.env; }
 ```
 
-Then in `/srv/restrovia/env/cloud.env` set `GATEWAY_URL=https://order.restrovia.in` and the same
-`GATEWAY_ENROLLMENT_TOKEN`, and restart: `pm2 startOrReload ops/ecosystem.config.cjs` from the
-cloud folder. `ops/ecosystem.config.cjs` starts `restrovia-gateway` once
-`/srv/restrovia/gateway/gateway/dist/gateway/src/main.js` exists.
+### 4. Start
+
+`ops/ecosystem.config.cjs` lists `restrovia-gateway` once
+`/srv/restrovia/gateway/gateway/dist/gateway/src/main.js` exists. `ops/deploy.sh` does not start
+or update it; start it once:
+
+```sh
+sudo -u deploy bash -lc 'cd /srv/restrovia/cloud && pm2 start ops/ecosystem.config.cjs --only restrovia-gateway && pm2 save'
+curl -s http://127.0.0.1:8787/healthz   # {"ok":true}
+```
+
+### 5. Connect Restrovia Cloud
+
+Set the gateway address and the gateway's enrolment code in `cloud.env`, check the file, and
+restart the API (it reads `cloud.env` at every start). Each line is replaced where it exists (the
+[DEPLOY_VPS.md](DEPLOY_VPS.md) template has both, the code empty) and added where it doesn't:
+
+```sh
+ENV=/srv/restrovia/env/cloud.env
+TOKEN=$(grep '^GATEWAY_ENROLLMENT_TOKEN=' /srv/restrovia/env/gateway.env | cut -d= -f2)
+set_env() { grep -q "^$1=" "$ENV" && sed -i "s|^$1=.*|$1=$2|" "$ENV" || printf '\n%s=%s\n' "$1" "$2" >> "$ENV"; }
+set_env GATEWAY_URL https://order.restrovia.in
+set_env GATEWAY_ENROLLMENT_TOKEN "$TOKEN"
+sudo -u deploy bash -lc '/srv/restrovia/cloud/ops/deploy.sh --check && pm2 restart restrovia-api'
+```
 
 ## DNS and certificates
 
-- `order.restrovia.in` and `*.order.restrovia.in`: A records to the server, **DNS only** (not
-  proxied). Cloudflare's free certificates cover one level (`*.restrovia.in`), not
-  `*.order.restrovia.in`, so Caddy issues each café's certificate itself.
-- Caddy asks the gateway before issuing one (on-demand TLS), so it only issues for cafés the gateway
-  knows. Add to the global options block of `/etc/caddy/Caddyfile`:
+- In Cloudflare, `order` and `*.order` are A records to the server, **DNS only** (grey cloud).
+  Cloudflare's free certificate covers one level (`*.restrovia.in`), not `*.order.restrovia.in`:
+  proxied, every café page shows phones a certificate error. Both records carry a comment saying
+  so.
+- Caddy asks the gateway before it issues a café's certificate (on-demand TLS), so it only issues
+  for cafés the gateway knows. In the global options block at the top of `/etc/caddy/Caddyfile`,
+  next to the existing `servers` block:
 
   ```caddy
   on_demand_tls {
@@ -90,7 +142,23 @@ cloud folder. `ops/ecosystem.config.cjs` starts `restrovia-gateway` once
   `https://` site with `tls { on_demand }`. Leave it out until a café asks: on a shared Caddy it
   answers for every host no other site claims.
 
-Validate with `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile`, then reload.
+- Validate as the `caddy` user (as root it leaves root-owned files that break the next reload),
+  then reload:
+
+  ```sh
+  cd / && sudo -u caddy caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+  ```
+
+  `order.restrovia.in` gets its certificate at the reload; a café's name gets one on its first
+  visit.
+
+## Updating
+
+The gateway runs restrovia-pos `main`. Pull, rebuild and restart:
+
+```sh
+sudo -u deploy bash -lc 'cd /srv/restrovia/gateway && git pull --ff-only && cd gateway && npm ci && npm run build && pm2 restart restrovia-gateway'
+```
 
 ## Backups and checks
 
@@ -98,8 +166,16 @@ Validate with `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile`, then
   every café until it enrols again (the POS does that by itself after a restore; otherwise press
   Connect in the POS under Settings → Online ordering).
 - Health: `curl https://order.restrovia.in/healthz` answers `{"ok":true}`.
-- Cafés on the gateway:
-  `curl -H "Authorization: Bearer $GATEWAY_ADMIN_TOKEN" https://order.restrovia.in/v1/admin/stores`.
+- Cafés on the gateway, and a certificate refused for an unknown name (`403`):
+
+  ```sh
+  ADMIN=$(grep '^GATEWAY_ADMIN_TOKEN=' /srv/restrovia/env/gateway.env | cut -d= -f2)
+  curl -s -H "Authorization: Bearer $ADMIN" https://order.restrovia.in/v1/admin/stores
+  KEY=$(grep '^GATEWAY_TLS_ASK_KEY=' /srv/restrovia/env/gateway.env | cut -d= -f2)
+  curl -s -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:8787/v1/tls/allow?key=$KEY&domain=nobody.order.restrovia.in"
+  ```
+
+- Logs: `sudo -u deploy pm2 logs restrovia-gateway`.
 
 ## Development
 
