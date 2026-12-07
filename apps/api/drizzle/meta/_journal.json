@@ -302,6 +302,13 @@
       "when": 1796646055150,
       "tag": "0042_table_qr_loyalty",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796663353978,
+      "tag": "0043_store_customer_loyalty",
+      "breakpoints": true
     }
   ]
 }

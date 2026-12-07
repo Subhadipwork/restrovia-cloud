@@ -1,0 +1,1 @@
+ALTER TABLE "store_customers" ADD COLUMN "loyalty_card" jsonb;

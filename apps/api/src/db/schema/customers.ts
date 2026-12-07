@@ -57,6 +57,17 @@ export const customerProfiles = pgTable(
  * A POS customer as one POS database knows it. The source of truth for the cloud's customer book:
  * rows are never deleted (a trigger refuses it); the POS removing one only sets `removedOnPosAt`.
  */
+export type StoreLoyaltyCard = {
+  stamps: number;
+  total_stamps: number;
+  rewards_ready: number;
+  rewards_used: number;
+  offers: boolean;
+  source: string | null;
+  joined_at: string | null;
+  last_stamp_at: string | null;
+};
+
 export const storeCustomers = pgTable(
   'store_customers',
   {
@@ -91,6 +102,8 @@ export const storeCustomers = pgTable(
     loyaltyPoints: moneyZero('loyalty_points'),
     tags: jsonb('tags').$type<Record<string, number>>().notNull().default({}),
     topItems: jsonb('top_items').$type<string[]>().notNull().default([]),
+    /** The Restrovia stamp card, null for a customer who is not a member. */
+    loyaltyCard: jsonb('loyalty_card').$type<StoreLoyaltyCard>(),
     posCreatedAt: tstz('pos_created_at'),
     posUpdatedAt: tstz('pos_updated_at'),
     syncedAt: tstz('synced_at').notNull().defaultNow(),

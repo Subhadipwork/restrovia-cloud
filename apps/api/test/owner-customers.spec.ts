@@ -133,6 +133,16 @@ describe('outlet customer list', () => {
         total_spend: 9000,
         first_visit_at: daysAgo(10),
         last_visit_at: daysAgo(1),
+        loyalty_card: {
+          stamps: 4,
+          total_stamps: 9,
+          rewards_ready: 1,
+          rewards_used: 0,
+          offers: false,
+          source: 'table_page',
+          joined_at: daysAgo(10),
+          last_stamp_at: daysAgo(1),
+        },
       }),
       customer('c-old', {
         name: 'Old Friend',
@@ -184,6 +194,13 @@ describe('outlet customer list', () => {
     );
     expect((await get(agent, `${base}?sort=name`).expect(200)).body.data[0].name).toBe('Amit Das');
     await get(agent, `${base}?segment=bogus`).expect(400);
+    const members = await get(agent, `${base}?loyalty=members`).expect(200);
+    expect(members.body.total).toBe(1);
+    expect(members.body.data[0]).toMatchObject({
+      name: 'Amit Das',
+      loyalty_card: { stamps: 4, rewards_ready: 1, source: 'table_page' },
+    });
+    expect(all.body.data[1].loyalty_card).toBeNull();
 
     const riya = all.body.data[1];
     const detail = await get(agent, `${base}/${riya.id}`).expect(200);
@@ -228,7 +245,7 @@ describe('outlet customer list', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     const lines = res.text.replace(/^\uFEFF/, '').trim().split('\r\n');
     expect(lines[0]).toBe(
-      'Name,Phone,Email,Visits,Total spend (INR),First visit,Last visit,Loyalty points,Removed from POS',
+      'Name,Phone,Email,Visits,Total spend (INR),First visit,Last visit,Loyalty points,Stamps,Removed from POS',
     );
     expect(lines).toHaveLength(3);
     expect(res.text).toContain(`"'=HYPERLINK(""x"")"`);

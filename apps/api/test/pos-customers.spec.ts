@@ -109,6 +109,40 @@ async function brandOf(storeId: string) {
 }
 
 describe('POST /api/pos/customers/sync', () => {
+  it('stores the stamp card of a loyalty member, and clears it when they leave', async () => {
+    const pos = await newPos();
+    const source = newSource();
+    const card = {
+      stamps: 3,
+      total_stamps: 8,
+      rewards_ready: 1,
+      rewards_used: 1,
+      offers: true,
+      source: 'receipt',
+      joined_at: '2026-12-01 10:00:00',
+      last_stamp_at: '2026-12-05 12:30:00',
+    };
+    await send(pos, [customer('cust-card', 1, { loyalty_card: card })], source).expect(200);
+    let [row] = await rowsFor(pos.storeId);
+    expect(row.loyaltyCard).toEqual({
+      ...card,
+      joined_at: '2026-12-01T10:00:00.000Z',
+      last_stamp_at: '2026-12-05T12:30:00.000Z',
+    });
+
+    await send(pos, [customer('cust-card', 2, { loyalty_card: null })], source).expect(200);
+    [row] = await rowsFor(pos.storeId);
+    expect(row.loyaltyCard).toBeNull();
+
+    await send(
+      pos,
+      [customer('cust-card', 3, { loyalty_card: { ...card, stamps: -1 } })],
+      source,
+    ).expect(400);
+    [row] = await rowsFor(pos.storeId);
+    expect(row.srcRev).toBe(2);
+  });
+
   it('needs the customer_sync add-on', async () => {
     const pos = await newPos(false);
     const res = await send(pos, [customer('cust-1', 1)]).expect(403);

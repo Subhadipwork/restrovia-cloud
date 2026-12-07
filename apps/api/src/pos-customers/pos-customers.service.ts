@@ -152,6 +152,11 @@ export class PosCustomersService {
       loyaltyPoints: record.loyalty_points.toFixed(2),
       tags: record.tags,
       topItems: record.top_items,
+      loyaltyCard: record.loyalty_card && {
+        ...record.loyalty_card,
+        joined_at: record.loyalty_card.joined_at?.toISOString() ?? null,
+        last_stamp_at: record.loyalty_card.last_stamp_at?.toISOString() ?? null,
+      },
       posCreatedAt: record.created_at,
       posUpdatedAt: record.updated_at,
       syncedAt: sql`now()`,

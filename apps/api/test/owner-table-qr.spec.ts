@@ -440,7 +440,9 @@ describe('Outlet → Table QR in the owner portal', () => {
     await post(owner, [{ type: 'loyalty', programme: { ...programme, tiers: [] } }]).expect(400);
     await post(owner, change).expect(201);
     const command = await takeCommand(pos);
-    expect(command.payload.actions).toEqual(change);
+    expect(command.payload.actions).toEqual([
+      { type: 'loyalty', programme: { ...programme, receipt_qr: true } },
+    ]);
     res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
     expect(res.body.loyalty_addon).toBe(true);
   });
