@@ -90,6 +90,13 @@ export function navGroupsFor(
           items: []
         },
         {
+          title: 'Loyalty',
+          url: storeId ? `${store}/loyalty` : store,
+          icon: 'gift',
+          shortcut: ['l', 'y'],
+          items: []
+        },
+        {
           title: 'Café details',
           url: storeId ? `${store}/details` : store,
           icon: 'store',

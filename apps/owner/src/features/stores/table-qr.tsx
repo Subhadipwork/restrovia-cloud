@@ -213,6 +213,8 @@ function describe(action: TableQrAction, tables: Map<string, PortalTable>): stri
       return 'Table page';
     case 'design':
       return 'Card design';
+    case 'loyalty':
+      return 'Loyalty card';
     default:
       return 'A code';
   }

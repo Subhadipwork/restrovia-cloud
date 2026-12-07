@@ -26,7 +26,13 @@ const CHANGES_DAYS = 7;
 type ChangePayload = { change_id?: string; actions?: TableQrAction[] };
 type ChangeResult = { refused?: { action?: unknown; error?: unknown }[] };
 
-const OWNER_ONLY = new Set<TableQrAction['type']>(['design', 'page', 'ordering', 'rules']);
+const OWNER_ONLY = new Set<TableQrAction['type']>([
+  'design',
+  'page',
+  'ordering',
+  'rules',
+  'loyalty',
+]);
 const SHOWN_WAITING = new Set<TableQrAction['type']>([
   'connect',
   'table.create',
@@ -34,6 +40,7 @@ const SHOWN_WAITING = new Set<TableQrAction['type']>([
   'table.remove',
   'table.restore',
   'floor.rename',
+  'loyalty',
 ]);
 const sameName = (a: string, b: string) => a.trim() === b.trim();
 
@@ -75,6 +82,7 @@ export class OwnerTableQrService {
     );
     const base = {
       addon: state.features.includes('table_qr'),
+      loyalty_addon: state.features.includes('loyalty_card'),
       role,
       online,
       changes: changes.map(({ actions, result, ...c }) => ({
@@ -102,6 +110,7 @@ export class OwnerTableQrService {
       page: row.page,
       ordering: row.ordering,
       rules: row.rules,
+      loyalty: row.loyalty,
       tables: row.tables.map((t) => ({ ...t, active: t.active ?? true })),
       codes: row.codes.map(({ has_link: _hasLink, ...code }) => ({
         ...code,
@@ -120,6 +129,9 @@ export class OwnerTableQrService {
       (a) => OWNER_ONLY.has(a.type) || (a.type === 'replace' && a.target === 'all'),
     );
     if (ownerOnly && role !== 'owner') throw new ForbiddenException({ error: 'owner_only' });
+    if (actions.some((a) => a.type === 'loyalty') && !state.features.includes('loyalty_card')) {
+      throw new ForbiddenException({ error: 'addon_required', addon: 'loyalty_card' });
+    }
 
     const row = await this.db.query.tableQrSnapshots.findFirst({
       where: eq(tableQrSnapshots.storeId, store.id),

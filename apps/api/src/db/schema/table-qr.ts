@@ -27,6 +27,8 @@ export const tableQrSnapshots = pgTable('table_qr_snapshots', {
   /** The ordering page settings and Table QR rules; null until the POS sends them. */
   ordering: jsonb('ordering').$type<NonNullable<PosTableQrSnapshot['ordering']>>(),
   rules: jsonb('rules').$type<NonNullable<PosTableQrSnapshot['rules']>>(),
+  /** The loyalty card programme and counts; null until the POS sends them. */
+  loyalty: jsonb('loyalty').$type<NonNullable<PosTableQrSnapshot['loyalty']>>(),
   /** When the POS built this snapshot; an older snapshot never replaces a newer one. */
   posGeneratedAt: tstz('pos_generated_at').notNull(),
   syncedAt: tstz('synced_at').notNull().defaultNow(),

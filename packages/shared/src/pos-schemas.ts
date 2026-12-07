@@ -156,6 +156,42 @@ export const tableQrOrderingSchema = z.object({
 });
 export type TableQrOrdering = z.infer<typeof tableQrOrderingSchema>;
 
+/** The loyalty card programme (restrovia-pos shared/restrovia-loyalty.ts); the POS checks it again. */
+export const loyaltyProgrammeSchema = z
+  .object({
+    enabled: z.boolean(),
+    name: z.string().trim().min(1).max(60),
+    colour: z.union([z.literal(''), z.string().regex(/^#[0-9a-fA-F]{6}$/)]),
+    min_bill: z.number().min(0).max(100_000),
+    one_per_day: z.boolean(),
+    expiry_days: z.number().int().min(1).max(3650).nullable(),
+    tiers: z
+      .array(
+        z.object({
+          stamps: z.number().int().min(1).max(100),
+          reward: z.string().trim().min(1).max(60),
+          amount: z.number().min(0).max(100_000),
+        }),
+      )
+      .max(5),
+  })
+  .refine((p) => p.tiers.every((t, i) => i === 0 || t.stamps > p.tiers[i - 1]!.stamps), {
+    message: 'Each reward needs more stamps than the one before',
+  })
+  .refine((p) => !p.enabled || p.tiers.length > 0, {
+    message: 'Add at least one reward before switching the programme on',
+  });
+export type LoyaltyProgramme = z.infer<typeof loyaltyProgrammeSchema>;
+
+/** The POS's loyalty card state: the programme and counts, never a member's details. */
+export const tableQrLoyaltySchema = z.object({
+  allowed: z.boolean(),
+  programme: loyaltyProgrammeSchema,
+  members: z.number().int().min(0),
+  rewards_ready: z.number().int().min(0),
+});
+export type TableQrLoyalty = z.infer<typeof tableQrLoyaltySchema>;
+
 /** Payload of a `table_qr.snapshot` event (entity_type `table_qr`): the POS's tables and QR codes. */
 export const posTableQrSnapshotSchema = z.object({
   version: z.literal(1),
@@ -200,6 +236,8 @@ export const posTableQrSnapshotSchema = z.object({
   ordering: tableQrOrderingSchema.optional().catch(undefined),
   /** Restrovia's Table QR rules; older POS versions don't send them. */
   rules: z.object({ only_tables_in_use: z.boolean() }).optional().catch(undefined),
+  /** The loyalty card; POS versions before it don't send it. */
+  loyalty: tableQrLoyaltySchema.optional().catch(undefined),
 });
 export type PosTableQrSnapshot = z.infer<typeof posTableQrSnapshotSchema>;
 
@@ -237,6 +275,7 @@ export const tableQrActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ordering'), ordering: tableQrOrderingSchema.partial() }),
   z.object({ type: z.literal('rules'), only_tables_in_use: z.boolean() }),
   z.object({ type: z.literal('connect') }),
+  z.object({ type: z.literal('loyalty'), programme: loyaltyProgrammeSchema }),
 ]);
 export type TableQrAction = z.infer<typeof tableQrActionSchema>;
 
