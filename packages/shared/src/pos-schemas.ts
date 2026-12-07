@@ -174,6 +174,8 @@ export const loyaltyProgrammeSchema = z
         }),
       )
       .max(5),
+    /** A slip after the receipt lets a guest with no card claim that bill's stamp. */
+    receipt_qr: z.boolean().default(true),
   })
   .refine((p) => p.tiers.every((t, i) => i === 0 || t.stamps > p.tiers[i - 1]!.stamps), {
     message: 'Each reward needs more stamps than the one before',

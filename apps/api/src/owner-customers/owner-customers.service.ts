@@ -22,6 +22,7 @@ import {
   storeCustomers,
   storeMembers,
   stores,
+  type StoreLoyaltyCard,
 } from '../db/schema/index.js';
 import { LicensingService } from '../pos/licensing.service.js';
 import type { StoreRow } from '../owner-stores/store-member.guard.js';
@@ -50,6 +51,7 @@ type StoreCustomerRow = {
   first_visit_at: Date | null;
   last_visit_at: Date | null;
   loyalty_points: string;
+  loyalty_card: StoreLoyaltyCard | null;
   tags: Record<string, number>;
   top_items: string[];
   is_active: boolean;
@@ -85,6 +87,7 @@ export class OwnerCustomersService {
       first_visit_at: iso(r.first_visit_at),
       last_visit_at: iso(r.last_visit_at),
       loyalty_points: r.loyalty_points,
+      loyalty_card: r.loyalty_card ?? null,
       tags: Object.entries(r.tags ?? {})
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
@@ -164,6 +167,7 @@ export class OwnerCustomersService {
       select t.*, count(*) over ()::int as total from (${scope}) t
       where ${this.removedWhere(q.removed)} and ${searchWhere(q.q, sql`t.name`)}
         and ${segmentWhere(q.segment, scope)}
+        and ${q.loyalty === 'members' ? sql`t.loyalty_card is not null` : sql`true`}
       order by ${sortBy(q.sort, sql`t.name`)}
       limit ${CUSTOMERS_PAGE_SIZE} offset ${(q.page - 1) * CUSTOMERS_PAGE_SIZE}`);
     const [summary, sync] = await Promise.all([
@@ -215,6 +219,7 @@ export class OwnerCustomersService {
         'First visit',
         'Last visit',
         'Loyalty points',
+        'Stamps',
         'Removed from POS',
       ],
       rows.rows.map((r) => [
@@ -226,6 +231,7 @@ export class OwnerCustomersService {
         iso(r.first_visit_at) ?? '',
         iso(r.last_visit_at) ?? '',
         r.loyalty_points,
+        r.loyalty_card ? r.loyalty_card.stamps : '',
         r.removed_on_pos_at ? 'yes' : '',
       ]),
     );

@@ -44,7 +44,8 @@ const EMPTY: LoyaltyProgramme = {
   min_bill: 0,
   one_per_day: true,
   expiry_days: 60,
-  tiers: []
+  tiers: [],
+  receipt_qr: true
 };
 
 /** Shares the Table QR overview: the programme arrives in the POS's Table QR snapshot. */
@@ -152,6 +153,14 @@ export function LoyaltyScreen({ storeId }: { storeId: string }) {
           <CardHeader>
             <CardDescription>Members</CardDescription>
             <CardTitle className='text-3xl'>{data.loyalty.members}</CardTitle>
+            {data.loyalty.members > 0 && (
+              <Link
+                className='text-sm underline'
+                href={`/dashboard/${storeId}/customers?loyalty=members`}
+              >
+                See members
+              </Link>
+            )}
           </CardHeader>
         </Card>
         <Card>
@@ -209,7 +218,7 @@ function ProgrammeCard({
       <CardHeader>
         <CardTitle>Stamp card</CardTitle>
         <CardDescription>
-          Guests join from the table page with their name and mobile number, and get a stamp each
+          Guests join from the table page or a receipt QR with their name and mobile number, and get a stamp each
           time they pay a bill. Staff apply rewards on the POS when they pay.
           {!canEdit && ' Only the café owner can change it.'}
         </CardDescription>
@@ -270,6 +279,21 @@ function ProgrammeCard({
               onCheckedChange={(on) => set('one_per_day', on)}
             />
             <Label htmlFor='loyalty-daily'>At most one stamp a day for each guest</Label>
+          </div>
+          <div className='flex items-start gap-3 md:col-span-2'>
+            <Switch
+              id='loyalty-receipt'
+              checked={p.receipt_qr}
+              disabled={!canEdit}
+              onCheckedChange={(on) => set('receipt_qr', on)}
+            />
+            <div className='space-y-1'>
+              <Label htmlFor='loyalty-receipt'>Print a stamp QR after the receipt</Label>
+              <p className='text-muted-foreground text-xs'>
+                For takeaway and counter guests: a small slip after the receipt of a bill with no
+                member. The guest scans it within 3 days to join or collect that bill’s stamp.
+              </p>
+            </div>
           </div>
         </fieldset>
         <fieldset disabled={!canEdit} className='space-y-3'>

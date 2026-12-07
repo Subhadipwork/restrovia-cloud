@@ -9,6 +9,8 @@ export const customerListQuery = z.object({
   q: z.string().trim().min(1).max(64).optional(),
   segment: z.enum(CUSTOMER_SEGMENTS).optional(),
   removed: z.enum(['hide', 'include', 'only']).default('hide'),
+  /** One outlet's stamp card members; the brand list ignores it. */
+  loyalty: z.enum(['members']).optional(),
   sort: z.enum(['last_visit', 'spend', 'visits', 'name', 'first_visit']).default('last_visit'),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 });

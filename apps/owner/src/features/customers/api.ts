@@ -23,6 +23,19 @@ export type CustomerFilters = {
   segment?: Segment;
   removed?: 'hide' | 'include' | 'only';
   sort?: 'last_visit' | 'spend' | 'visits' | 'name' | 'first_visit';
+  /** One outlet's stamp card members. */
+  loyalty?: 'members';
+};
+
+export type StoreLoyaltyCard = {
+  stamps: number;
+  total_stamps: number;
+  rewards_ready: number;
+  rewards_used: number;
+  offers: boolean;
+  source: string | null;
+  joined_at: string | null;
+  last_stamp_at: string | null;
 };
 
 export type CustomerSummary = {
@@ -42,6 +55,7 @@ export type StoreCustomer = {
   first_visit_at: string | null;
   last_visit_at: string | null;
   loyalty_points: string;
+  loyalty_card: StoreLoyaltyCard | null;
   tags: string[];
   top_items: string[];
   is_active: boolean;
