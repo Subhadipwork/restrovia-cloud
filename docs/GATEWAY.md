@@ -94,13 +94,16 @@ curl -s http://127.0.0.1:8787/healthz   # {"ok":true}
 
 ### 5. Connect Restrovia Cloud
 
-Copy the gateway's enrolment code into `cloud.env` with the gateway address, check the file, and
-restart the API (it reads `cloud.env` at every start):
+Set the gateway address and the gateway's enrolment code in `cloud.env`, check the file, and
+restart the API (it reads `cloud.env` at every start). Each line is replaced where it exists (the
+[DEPLOY_VPS.md](DEPLOY_VPS.md) template has both, the code empty) and added where it doesn't:
 
 ```sh
-grep -q '^GATEWAY_URL=' /srv/restrovia/env/cloud.env || {
-  TOKEN=$(grep '^GATEWAY_ENROLLMENT_TOKEN=' /srv/restrovia/env/gateway.env | cut -d= -f2)
-  printf '\nGATEWAY_URL=https://order.restrovia.in\nGATEWAY_ENROLLMENT_TOKEN=%s\n' "$TOKEN" >> /srv/restrovia/env/cloud.env; }
+ENV=/srv/restrovia/env/cloud.env
+TOKEN=$(grep '^GATEWAY_ENROLLMENT_TOKEN=' /srv/restrovia/env/gateway.env | cut -d= -f2)
+set_env() { grep -q "^$1=" "$ENV" && sed -i "s|^$1=.*|$1=$2|" "$ENV" || printf '\n%s=%s\n' "$1" "$2" >> "$ENV"; }
+set_env GATEWAY_URL https://order.restrovia.in
+set_env GATEWAY_ENROLLMENT_TOKEN "$TOKEN"
 sudo -u deploy bash -lc '/srv/restrovia/cloud/ops/deploy.sh --check && pm2 restart restrovia-api'
 ```
 
