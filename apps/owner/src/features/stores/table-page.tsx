@@ -26,6 +26,10 @@ export type TablePage = {
   fssai: string;
 };
 
+type Assist = { call_waiter: boolean; request_bill: boolean };
+
+const isAssist = (id: string): id is keyof Assist => id === 'call_waiter' || id === 'request_bill';
+
 const BUTTONS: { id: string; label: string }[] = [
   { id: 'order', label: 'Order / View menu' },
   { id: 'call_waiter', label: 'Call waiter' },
@@ -86,21 +90,38 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  */
 export function TablePageCard({
   stored,
+  assist,
   storeName,
   canEdit,
   saving,
   onSave
 }: {
   stored: Partial<TablePage> | null | undefined;
+  /** The Ordering switches for Call waiter and Request bill; null when the POS doesn't send them. */
+  assist: Assist | null | undefined;
   storeName: string;
   canEdit: boolean;
   saving: boolean;
-  onSave: (page: TablePage) => void;
+  onSave: (page: TablePage, switchOn: Partial<Assist>) => void;
 }) {
   const [page, setPage] = useState<TablePage>({ ...EMPTY, ...stored });
+  const [assistOn, setAssistOn] = useState<Assist>(assist ?? { call_waiter: true, request_bill: true });
 
   const set = <K extends keyof TablePage>(key: K, value: TablePage[K]) =>
     setPage((p) => ({ ...p, [key]: value }));
+  const shown = (id: string) => page.buttons.includes(id) && (!isAssist(id) || assistOn[id]);
+  const toggle = (id: string, on: boolean) => {
+    if (on && isAssist(id)) setAssistOn((a) => ({ ...a, [id]: true }));
+    if (on && !page.buttons.includes(id)) set('buttons', [...page.buttons, id]);
+    if (!on) set('buttons', page.buttons.filter((b) => b !== id));
+  };
+  const save = () => {
+    const switchOn: Partial<Assist> = {};
+    for (const id of ['call_waiter', 'request_bill'] as const) {
+      if (assist && !assist[id] && shown(id)) switchOn[id] = true;
+    }
+    onSave(page, switchOn);
+  };
   const ordered = [
     ...page.buttons.filter((id) => BUTTONS.some((b) => b.id === id)),
     ...BUTTONS.map((b) => b.id).filter((id) => !page.buttons.includes(id))
@@ -197,15 +218,13 @@ export function TablePageCard({
         <fieldset disabled={!canEdit} className='space-y-2'>
           <Label>Buttons, in the order guests see them</Label>
           {ordered.map((id) => {
-            const on = page.buttons.includes(id);
+            const on = shown(id);
             return (
               <div key={id} className='flex items-center gap-3 rounded-md border px-3 py-2'>
                 <Checkbox
                   checked={on}
                   aria-label={`Show ${BUTTONS.find((b) => b.id === id)?.label}`}
-                  onCheckedChange={(checked) =>
-                    set('buttons', checked === true ? [...page.buttons, id] : page.buttons.filter((b) => b !== id))
-                  }
+                  onCheckedChange={(checked) => toggle(id, checked === true)}
                 />
                 <span className='flex-1 text-sm'>{BUTTONS.find((b) => b.id === id)?.label}</span>
                 <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, -1)} aria-label='Move up'>
@@ -218,7 +237,8 @@ export function TablePageCard({
             );
           })}
           <p className='text-muted-foreground text-xs'>
-            Call waiter and Request bill also need to be on under Ordering above.
+            Call waiter and Request bill show only on table codes. Ticking either one also switches it on
+            under Ordering above.
           </p>
         </fieldset>
 
@@ -297,7 +317,7 @@ export function TablePageCard({
         </fieldset>
 
         {canEdit && (
-          <Button disabled={saving} onClick={() => onSave(page)}>
+          <Button disabled={saving} onClick={save}>
             Save table page
           </Button>
         )}

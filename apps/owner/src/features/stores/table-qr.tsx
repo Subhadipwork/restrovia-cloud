@@ -586,10 +586,19 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
       <TablePageCard
         key={data.synced_at}
         stored={data.page}
+        assist={data.ordering}
         storeName={data.store_name}
         canEdit={canChange && isOwner}
         saving={change.isPending}
-        onSave={(page: TablePage) => send([{ type: 'page', page }], 'Table page sent to the POS')}
+        onSave={(page: TablePage, switchOn) =>
+          send(
+            [
+              { type: 'page', page },
+              ...(Object.keys(switchOn).length > 0 ? [{ type: 'ordering' as const, ordering: switchOn }] : [])
+            ],
+            'Table page sent to the POS'
+          )
+        }
       />
 
       <ChangesCard changes={data.changes} tables={data.tables} />
