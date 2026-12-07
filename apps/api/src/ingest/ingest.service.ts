@@ -227,6 +227,7 @@ export class IngestService {
       // An older POS (or a value the cloud can't read) leaves these out; keep what was stored.
       ...(snapshot.data.ordering && { ordering: snapshot.data.ordering }),
       ...(snapshot.data.rules && { rules: snapshot.data.rules }),
+      ...(snapshot.data.loyalty && { loyalty: snapshot.data.loyalty }),
       posGeneratedAt: generatedAt,
       syncedAt: new Date(),
     };

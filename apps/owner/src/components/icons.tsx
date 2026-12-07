@@ -1,6 +1,7 @@
 import {
   IconAdjustmentsHorizontal,
   IconQrcode,
+  IconGift,
   IconBuildingCommunity,
   IconBuildingStore,
   IconHistory,
@@ -227,6 +228,7 @@ export const Icons = {
   // Misc
   pizza: IconPizza,
   qrcode: IconQrcode,
+  gift: IconGift,
   workspace: IconFolder,
   forms: IconClipboardText,
   slash: IconSlash,
