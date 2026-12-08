@@ -341,7 +341,7 @@ export function TablePageEditor({
   }
 
   if (part === 'wifi') {
-    if (!page.wifi.ssid && !adding) {
+    if (!page.wifi.ssid && !stored?.wifi?.ssid && !adding) {
       return framed(
         <>
           {pageOff}
@@ -400,7 +400,7 @@ export function TablePageEditor({
     );
   }
 
-  if (page.links.length === 0) {
+  if (page.links.length === 0 && !stored?.links?.length) {
     return framed(
       <>
         {pageOff}
