@@ -1,3 +1,4 @@
+import type { SectionTone } from '@/components/layout/section-page';
 import { Icons } from '@/components/icons';
 
 export interface NavItem {
@@ -10,6 +11,8 @@ export interface NavItem {
   label?: string;
   description?: string;
   isActive?: boolean;
+  /** A guest-facing section's colour, on its sidebar icon. */
+  tone?: SectionTone;
   items?: NavItem[];
 }
 

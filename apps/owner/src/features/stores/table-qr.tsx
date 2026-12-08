@@ -24,7 +24,7 @@ import { Switch } from '@/components/ui/switch';
 import { ApiError, errorMessage, ownerApi } from '@/lib/api-client';
 import { timeAgo } from '@/lib/display';
 import type { TableQrAction, TableQrOrdering } from '@restrovia/shared';
-import { TablePageCard, type TablePage } from './table-page';
+import { TablePageEditor, type TablePage, type TablePagePart } from './table-page';
 import {
   AddTablesDialog,
   EditTableDialog,
@@ -576,33 +576,6 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
         </Card>
       )}
 
-      <OrderingCard
-        key={`ordering-${data.synced_at}`}
-        stored={data.ordering}
-        rules={data.rules}
-        canEdit={canChange && isOwner}
-        saving={change.isPending}
-        onSave={(actions) => send(actions, 'Ordering sent to the POS')}
-      />
-
-      <TablePageCard
-        key={data.synced_at}
-        stored={data.page}
-        assist={data.ordering}
-        storeName={data.store_name}
-        canEdit={canChange && isOwner}
-        saving={change.isPending}
-        onSave={(page: TablePage, switchOn) =>
-          send(
-            [
-              { type: 'page', page },
-              ...(Object.keys(switchOn).length > 0 ? [{ type: 'ordering' as const, ordering: switchOn }] : [])
-            ],
-            'Table page sent to the POS'
-          )
-        }
-      />
-
       <ChangesCard changes={data.changes} tables={data.tables} />
 
       <AddTablesDialog
@@ -685,5 +658,97 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+type Synced = Extract<Overview, { synced: true }>;
+
+/** Loads the café's Table QR for one section page, with the add-on, offline and first-sync notes. */
+function SectionData({
+  storeId,
+  children
+}: {
+  storeId: string;
+  children: (
+    data: Synced,
+    send: (actions: Action[], done: string) => void,
+    saving: boolean
+  ) => React.ReactNode;
+}) {
+  const { data, isLoading, error } = useTableQr(storeId);
+  const change = useTableQrChange(storeId);
+  if (isLoading) return <Skeleton className='h-64 w-full rounded-2xl' />;
+  if (error || !data) return <Note>{problem(error)}</Note>;
+  const send = (actions: Action[], done: string) =>
+    change.mutate(actions, { onSuccess: () => toast.success(done) });
+  return (
+    <>
+      {!data.addon && (
+        <Note>
+          Table QR is an add-on. Add it from the{' '}
+          <Link className='underline' href={`/dashboard/${storeId}/marketplace`}>
+            Marketplace
+          </Link>{' '}
+          to set this up.
+        </Note>
+      )}
+      {!data.online && (
+        <Note>The POS is offline. Changes wait and are made when it comes back online.</Note>
+      )}
+      {data.synced ? (
+        children(data, send, change.isPending)
+      ) : (
+        <Note>
+          The POS has not sent its Table QR settings yet. They appear a minute after the POS is online
+          with Table QR added.
+        </Note>
+      )}
+    </>
+  );
+}
+
+/** Table QR → Ordering: what guests can do after they scan. */
+export function TableQrOrderingScreen({ storeId }: { storeId: string }) {
+  return (
+    <SectionData storeId={storeId}>
+      {(data, send, saving) => (
+        <OrderingCard
+          key={`ordering-${data.synced_at}`}
+          stored={data.ordering}
+          rules={data.rules}
+          canEdit={data.addon && data.role === 'owner'}
+          saving={saving}
+          onSave={(actions) => send(actions, 'Ordering sent to the POS')}
+        />
+      )}
+    </SectionData>
+  );
+}
+
+/** Table QR → Design, Google review & social links, Wi-Fi or Custom links: one part of the table page. */
+export function TablePageScreen({ storeId, part }: { storeId: string; part: TablePagePart }) {
+  return (
+    <SectionData storeId={storeId}>
+      {(data, send, saving) => (
+        <TablePageEditor
+          key={`${part}-${data.synced_at}`}
+          part={part}
+          stored={data.page}
+          assist={data.ordering}
+          storeName={data.store_name}
+          canEdit={data.addon && data.role === 'owner'}
+          saving={saving}
+          onSave={(page: TablePage, switchOn) =>
+            send(
+              [
+                { type: 'page', page },
+                ...(Object.keys(switchOn).length > 0 ? [{ type: 'ordering' as const, ordering: switchOn }] : [])
+              ],
+              'Sent to the POS'
+            )
+          }
+        />
+      )}
+    </SectionData>
   );
 }

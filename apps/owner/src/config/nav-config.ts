@@ -86,15 +86,59 @@ export function navGroupsFor(
           title: 'Table QR',
           url: storeId ? `${store}/table-qr` : store,
           icon: 'qrcode',
-          shortcut: ['t', 'q'],
-          items: []
-        },
-        {
-          title: 'Loyalty',
-          url: storeId ? `${store}/loyalty` : store,
-          icon: 'gift',
-          shortcut: ['l', 'y'],
-          items: []
+          items: storeId
+            ? [
+                {
+                  title: 'Tables & QR codes',
+                  url: `${store}/table-qr`,
+                  icon: 'armchair',
+                  tone: 'orange',
+                  shortcut: ['t', 'q']
+                },
+                {
+                  title: 'Ordering',
+                  url: `${store}/table-qr/ordering`,
+                  icon: 'ordering',
+                  tone: 'amber',
+                  shortcut: ['t', 'o']
+                },
+                {
+                  title: 'Design',
+                  url: `${store}/table-qr/design`,
+                  icon: 'palette',
+                  tone: 'cyan',
+                  shortcut: ['t', 'd']
+                },
+                {
+                  title: 'Google review & social links',
+                  url: `${store}/table-qr/social`,
+                  icon: 'star',
+                  tone: 'emerald',
+                  shortcut: ['t', 'r']
+                },
+                {
+                  title: 'Wi-Fi',
+                  url: `${store}/table-qr/wifi`,
+                  icon: 'wifi',
+                  tone: 'violet',
+                  shortcut: ['t', 'w']
+                },
+                {
+                  title: 'Custom links',
+                  url: `${store}/table-qr/links`,
+                  icon: 'link',
+                  tone: 'sky',
+                  shortcut: ['t', 'l']
+                },
+                {
+                  title: 'Loyalty',
+                  url: `${store}/loyalty`,
+                  icon: 'gift',
+                  tone: 'rose',
+                  shortcut: ['l', 'y']
+                }
+              ]
+            : []
         },
         {
           title: 'Café details',

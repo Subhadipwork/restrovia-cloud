@@ -3,12 +3,14 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
+import { SectionCard, SectionEmpty } from '@/components/layout/section-page';
+import { Icons } from '@/components/icons';
+import { TablePagePreview } from './table-page-preview';
 
 /** The POS's table page settings (shared/restrovia-table-page.ts in restrovia-pos). */
 export type TablePage = {
@@ -84,11 +86,22 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+export type TablePagePart = 'design' | 'social' | 'wifi' | 'links';
+
+const SAVED: Record<TablePagePart, string> = {
+  design: 'Save design',
+  social: 'Save reviews and links',
+  wifi: 'Save Wi-Fi',
+  links: 'Save links'
+};
+
 /**
- * Outlet → Table QR → Table page: what guests see first when they scan. Only owners can change it.
- * Give it a `key` that changes with each POS snapshot so the form starts again from what the POS has.
+ * One part of the table page, what guests see first when they scan: its design, Google review and
+ * social links, Wi-Fi, or the café's own links. Saving sends the whole page, so the other parts keep
+ * what the POS has. Only owners can change it; give it a `key` that changes with each POS snapshot.
  */
-export function TablePageCard({
+export function TablePageEditor({
+  part,
   stored,
   assist,
   storeName,
@@ -96,6 +109,7 @@ export function TablePageCard({
   saving,
   onSave
 }: {
+  part: TablePagePart;
   stored: Partial<TablePage> | null | undefined;
   /** The Ordering switches for Call waiter and Request bill; null when the POS doesn't send them. */
   assist: Assist | null | undefined;
@@ -106,6 +120,7 @@ export function TablePageCard({
 }) {
   const [page, setPage] = useState<TablePage>({ ...EMPTY, ...stored });
   const [assistOn, setAssistOn] = useState<Assist>(assist ?? { call_waiter: true, request_bill: true });
+  const [adding, setAdding] = useState(false);
 
   const set = <K extends keyof TablePage>(key: K, value: TablePage[K]) =>
     setPage((p) => ({ ...p, [key]: value }));
@@ -140,170 +155,175 @@ export function TablePageCard({
       toast.error((err as Error).message);
     }
   };
+  const ownerOnly = !canEdit ? ' Only the café owner can change it.' : '';
+  const saveButton = canEdit && (
+    <Button disabled={saving} onClick={save}>
+      {SAVED[part]}
+    </Button>
+  );
+  const pageOff = !page.enabled && part !== 'design' && (
+    <p className='text-muted-foreground rounded-xl border border-dashed px-4 py-3 text-sm'>
+      The table page is off, so guests go straight to the menu and don&apos;t see this yet. Switch it
+      on under Design.
+    </p>
+  );
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Table page</CardTitle>
-        <CardDescription>
-          What guests see first when they scan a table or counter code. Every guest sees the same
-          Google review button: Google doesn&apos;t allow asking only happy guests.
-          {!canEdit && ' Only the café owner can change it.'}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className='space-y-6'>
-        <div className='flex items-center gap-3'>
-          <Switch
-            checked={page.enabled}
-            disabled={!canEdit}
-            onCheckedChange={(on) => set('enabled', on)}
-            aria-label='Show the table page'
-          />
-          <span className='text-sm'>
-            {page.enabled ? 'Guests see the table page first' : 'Off: guests go straight to the menu'}
-          </span>
-        </div>
+  const framed = (content: React.ReactNode) => (
+    <div className='grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_240px]'>
+      <div className='min-w-0 space-y-4'>{content}</div>
+      <aside className='hidden lg:sticky lg:top-4 lg:block'>
+        <p className='text-muted-foreground mb-3 text-[11px] font-semibold tracking-[0.1em] uppercase'>
+          Preview
+        </p>
+        <TablePagePreview page={page} storeName={storeName} assist={assistOn} />
+      </aside>
+    </div>
+  );
 
-        <fieldset disabled={!canEdit} className='grid gap-4 md:grid-cols-2'>
-          <Field label='Title' hint={`Empty shows "${storeName || 'your café name'}".`}>
-            <Input value={page.title} maxLength={60} onChange={(e) => set('title', e.target.value)} />
-          </Field>
-          <Field label='Tagline'>
-            <Input value={page.tagline} maxLength={120} onChange={(e) => set('tagline', e.target.value)} />
-          </Field>
-          <Field label='Brand colour' hint='Used on the Order button and menu tabs.'>
-            <div className='flex gap-2'>
-              <input
-                type='color'
-                aria-label='Pick a colour'
-                className='h-9 w-12 rounded border'
-                value={page.colour || '#b45309'}
-                onChange={(e) => set('colour', e.target.value)}
-              />
-              <Input value={page.colour} placeholder='#1a7f5a' onChange={(e) => set('colour', e.target.value)} />
-            </div>
-          </Field>
-          <Field label='FSSAI licence number' hint='14 digits, shown at the bottom of the page.'>
-            <Input value={page.fssai} inputMode='numeric' maxLength={14} onChange={(e) => set('fssai', e.target.value)} />
-          </Field>
-          <Field label='Logo' hint='PNG, JPEG or WebP under 100 KB.'>
-            <div className='flex items-center gap-2'>
-              {page.logo && (
-                <div
-                  aria-hidden
-                  className='h-10 w-10 shrink-0 rounded-full bg-contain bg-center bg-no-repeat'
-                  style={{ backgroundImage: `url(${page.logo})` }}
-                />
-              )}
-              <Input type='file' accept='image/png,image/jpeg,image/webp' onChange={(e) => void image('logo', e.target.files?.[0], MAX_LOGO)} />
-              {page.logo && (
-                <Button type='button' variant='ghost' size='sm' onClick={() => set('logo', '')}>
-                  Remove
-                </Button>
-              )}
-            </div>
-          </Field>
-          <Field label='Cover image' hint='PNG, JPEG or WebP under 250 KB.'>
-            <div className='flex items-center gap-2'>
-              <Input type='file' accept='image/png,image/jpeg,image/webp' onChange={(e) => void image('cover', e.target.files?.[0], MAX_COVER)} />
-              {page.cover && (
-                <Button type='button' variant='ghost' size='sm' onClick={() => set('cover', '')}>
-                  Remove
-                </Button>
-              )}
-            </div>
-          </Field>
-        </fieldset>
-
-        <fieldset disabled={!canEdit} className='space-y-2'>
-          <Label>Buttons, in the order guests see them</Label>
-          {ordered.map((id) => {
-            const on = shown(id);
-            return (
-              <div key={id} className='flex items-center gap-3 rounded-md border px-3 py-2'>
-                <Checkbox
-                  checked={on}
-                  aria-label={`Show ${BUTTONS.find((b) => b.id === id)?.label}`}
-                  onCheckedChange={(checked) => toggle(id, checked === true)}
-                />
-                <span className='flex-1 text-sm'>{BUTTONS.find((b) => b.id === id)?.label}</span>
-                <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, -1)} aria-label='Move up'>
-                  ↑
-                </Button>
-                <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, 1)} aria-label='Move down'>
-                  ↓
-                </Button>
-              </div>
-            );
-          })}
-          <p className='text-muted-foreground text-xs'>
-            Call waiter and Request bill show only on table codes. Ticking either one also switches it on
-            under Ordering above.
-          </p>
-        </fieldset>
-
-        <fieldset disabled={!canEdit} className='grid gap-4 md:grid-cols-3'>
-          <Field label='Wi-Fi name'>
-            <Input value={page.wifi.ssid} maxLength={32} onChange={(e) => set('wifi', { ...page.wifi, ssid: e.target.value })} />
-          </Field>
-          <Field label='Wi-Fi password' hint='Anyone with a table code can see it.'>
-            <Input
-              value={page.wifi.password}
-              maxLength={63}
-              disabled={page.wifi.security === 'nopass'}
-              onChange={(e) => set('wifi', { ...page.wifi, password: e.target.value })}
+  if (part === 'design') {
+    return framed(
+      <>
+        <SectionCard
+          icon='qrcode'
+          tone='cyan'
+          title='Table page'
+          highlight={page.enabled}
+          description={`What guests see first when they scan a table or counter code.${ownerOnly}`}
+          action={
+            <Switch
+              checked={page.enabled}
+              disabled={!canEdit}
+              onCheckedChange={(on) => set('enabled', on)}
+              aria-label='Show the table page'
             />
-          </Field>
-          <Field label='Security'>
-            <NativeSelect
-              value={page.wifi.security}
-              onChange={(e) => set('wifi', { ...page.wifi, security: e.target.value as TablePage['wifi']['security'] })}
-            >
-              <NativeSelectOption value='WPA'>WPA / WPA2</NativeSelectOption>
-              <NativeSelectOption value='WEP'>WEP</NativeSelectOption>
-              <NativeSelectOption value='nopass'>No password</NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        </fieldset>
+          }
+        >
+          <p className='text-sm'>
+            {page.enabled ? 'On: guests see the table page first' : 'Off: guests go straight to the menu'}
+          </p>
+        </SectionCard>
 
-        <fieldset disabled={!canEdit} className='space-y-4'>
-          <Field
-            label='Google review link'
-            hint='In your Google Business Profile, open "Ask for reviews" and copy the link. It must start with https://.'
-          >
-            <Input value={page.review_url} placeholder='https://g.page/r/…/review' onChange={(e) => set('review_url', e.target.value)} />
-          </Field>
-          <div className='space-y-2'>
-            <Label>Your links (up to 6)</Label>
-            {page.links.map((link, index) => (
-              <div key={index} className='flex gap-2'>
-                <Input
-                  value={link.label}
-                  placeholder='Book a table'
-                  maxLength={40}
-                  onChange={(e) =>
-                    set('links', page.links.map((l, i) => (i === index ? { ...l, label: e.target.value } : l)))
-                  }
-                />
-                <Input
-                  value={link.url}
-                  placeholder='https://'
-                  onChange={(e) =>
-                    set('links', page.links.map((l, i) => (i === index ? { ...l, url: e.target.value } : l)))
-                  }
-                />
-                <Button type='button' variant='ghost' onClick={() => set('links', page.links.filter((_, i) => i !== index))}>
-                  Remove
-                </Button>
+        <SectionCard icon='text' tone='cyan' title='Title & tagline'>
+          <fieldset disabled={!canEdit} className='grid gap-4'>
+            <Field label='Title' hint={`Shown at the top of the page. Empty shows "${storeName || 'your café name'}".`}>
+              <Input value={page.title} maxLength={60} onChange={(e) => set('title', e.target.value)} />
+            </Field>
+            <Field label='Tagline' hint='Optional. Shown under the title.'>
+              <Input value={page.tagline} maxLength={120} onChange={(e) => set('tagline', e.target.value)} />
+            </Field>
+          </fieldset>
+        </SectionCard>
+
+        <SectionCard icon='palette' tone='cyan' title='Brand colour' description='Used on the Order button and the menu tabs.'>
+          <fieldset disabled={!canEdit} className='flex max-w-sm gap-2'>
+            <input
+              type='color'
+              aria-label='Pick a colour'
+              className='h-9 w-12 rounded border'
+              value={page.colour || '#b45309'}
+              onChange={(e) => set('colour', e.target.value)}
+            />
+            <Input value={page.colour} placeholder='#1a7f5a' onChange={(e) => set('colour', e.target.value)} />
+          </fieldset>
+        </SectionCard>
+
+        <SectionCard icon='media' tone='cyan' title='Logo & cover photo'>
+          <fieldset disabled={!canEdit} className='grid gap-4 md:grid-cols-2'>
+            <Field label='Logo' hint='PNG, JPEG or WebP under 100 KB.'>
+              <div className='flex items-center gap-2'>
+                {page.logo && (
+                  <div
+                    aria-hidden
+                    className='h-10 w-10 shrink-0 rounded-full bg-contain bg-center bg-no-repeat'
+                    style={{ backgroundImage: `url(${page.logo})` }}
+                  />
+                )}
+                <Input type='file' accept='image/png,image/jpeg,image/webp' onChange={(e) => void image('logo', e.target.files?.[0], MAX_LOGO)} />
+                {page.logo && (
+                  <Button type='button' variant='ghost' size='sm' onClick={() => set('logo', '')}>
+                    Remove
+                  </Button>
+                )}
               </div>
-            ))}
-            {page.links.length < 6 && (
-              <Button type='button' variant='outline' size='sm' onClick={() => set('links', [...page.links, { label: '', url: '' }])}>
-                Add a link
-              </Button>
-            )}
-          </div>
-          <div className='grid gap-4 md:grid-cols-2'>
+            </Field>
+            <Field label='Cover photo' hint='PNG, JPEG or WebP under 250 KB.'>
+              <div className='flex items-center gap-2'>
+                <Input type='file' accept='image/png,image/jpeg,image/webp' onChange={(e) => void image('cover', e.target.files?.[0], MAX_COVER)} />
+                {page.cover && (
+                  <Button type='button' variant='ghost' size='sm' onClick={() => set('cover', '')}>
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </Field>
+          </fieldset>
+        </SectionCard>
+
+        <SectionCard
+          icon='adjustments'
+          tone='cyan'
+          title='Buttons'
+          description='Tick the buttons guests see, and put them in order.'
+        >
+          <fieldset disabled={!canEdit} className='space-y-2'>
+            {ordered.map((id) => {
+              const on = shown(id);
+              return (
+                <div key={id} className='flex items-center gap-3 rounded-lg border px-3 py-2'>
+                  <Checkbox
+                    checked={on}
+                    aria-label={`Show ${BUTTONS.find((b) => b.id === id)?.label}`}
+                    onCheckedChange={(checked) => toggle(id, checked === true)}
+                  />
+                  <span className='flex-1 text-sm'>{BUTTONS.find((b) => b.id === id)?.label}</span>
+                  <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, -1)} aria-label='Move up'>
+                    ↑
+                  </Button>
+                  <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, 1)} aria-label='Move down'>
+                    ↓
+                  </Button>
+                </div>
+              );
+            })}
+            <p className='text-muted-foreground text-xs'>
+              Call waiter and Request bill show only on table codes. Ticking either one also switches it on
+              under Ordering.
+            </p>
+          </fieldset>
+        </SectionCard>
+
+        <SectionCard icon='badgeCheck' tone='cyan' title='FSSAI licence' description='14 digits, shown at the bottom of the page.'>
+          <fieldset disabled={!canEdit} className='max-w-sm'>
+            <Input value={page.fssai} inputMode='numeric' maxLength={14} aria-label='FSSAI licence number' onChange={(e) => set('fssai', e.target.value)} />
+          </fieldset>
+        </SectionCard>
+        {saveButton}
+      </>
+    );
+  }
+
+  if (part === 'social') {
+    return framed(
+      <>
+        {pageOff}
+        <SectionCard
+          icon='star'
+          tone='emerald'
+          title='Google reviews'
+          highlight={!!page.review_url}
+          description={`Guests get a "Review us on Google" button. Every guest sees it: Google doesn't allow asking only happy guests.${ownerOnly}`}
+        >
+          <fieldset disabled={!canEdit}>
+            <Field
+              label='Google review link'
+              hint='In your Google Business Profile, open "Ask for reviews" and copy the link. It must start with https://.'
+            >
+              <Input value={page.review_url} placeholder='https://g.page/r/…/review' onChange={(e) => set('review_url', e.target.value)} />
+            </Field>
+          </fieldset>
+        </SectionCard>
+        <SectionCard icon='share' tone='emerald' title='Social links' description='Shown as icons at the bottom of the table page.'>
+          <fieldset disabled={!canEdit} className='grid gap-4 md:grid-cols-2'>
             {(['instagram', 'facebook', 'youtube', 'maps'] as const).map((network) => (
               <Field key={network} label={network === 'maps' ? 'Google Maps' : network[0].toUpperCase() + network.slice(1)}>
                 <Input
@@ -313,15 +333,136 @@ export function TablePageCard({
                 />
               </Field>
             ))}
-          </div>
-        </fieldset>
+          </fieldset>
+        </SectionCard>
+        {saveButton}
+      </>
+    );
+  }
 
-        {canEdit && (
-          <Button disabled={saving} onClick={save}>
-            Save table page
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+  if (part === 'wifi') {
+    if (!page.wifi.ssid && !stored?.wifi?.ssid && !adding) {
+      return framed(
+        <>
+          {pageOff}
+          <SectionEmpty
+            icon='wifi'
+            tone='violet'
+            title='No Wi-Fi yet'
+            text='Add your network once and every guest who scans a table code can join it in one tap. No more reading passwords out across the room.'
+            action={
+              canEdit && (
+                <Button onClick={() => setAdding(true)}>
+                  <Icons.add /> Add your Wi-Fi
+                </Button>
+              )
+            }
+          />
+        </>
+      );
+    }
+    return framed(
+      <>
+        {pageOff}
+        <SectionCard
+          icon='wifi'
+          tone='violet'
+          title='Your network'
+          highlight
+          description={`Anyone with a table code can see the password.${ownerOnly}`}
+        >
+          <fieldset disabled={!canEdit} className='grid gap-4 md:grid-cols-3'>
+            <Field label='Wi-Fi name'>
+              <Input value={page.wifi.ssid} maxLength={32} onChange={(e) => set('wifi', { ...page.wifi, ssid: e.target.value })} />
+            </Field>
+            <Field label='Password'>
+              <Input
+                value={page.wifi.password}
+                maxLength={63}
+                disabled={page.wifi.security === 'nopass'}
+                onChange={(e) => set('wifi', { ...page.wifi, password: e.target.value })}
+              />
+            </Field>
+            <Field label='Security'>
+              <NativeSelect
+                value={page.wifi.security}
+                onChange={(e) => set('wifi', { ...page.wifi, security: e.target.value as TablePage['wifi']['security'] })}
+              >
+                <NativeSelectOption value='WPA'>WPA / WPA2</NativeSelectOption>
+                <NativeSelectOption value='WEP'>WEP</NativeSelectOption>
+                <NativeSelectOption value='nopass'>No password</NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          </fieldset>
+        </SectionCard>
+        {saveButton}
+      </>
+    );
+  }
+
+  if (page.links.length === 0 && !stored?.links?.length) {
+    return framed(
+      <>
+        {pageOff}
+        <SectionEmpty
+          icon='link'
+          tone='sky'
+          title='No links yet'
+          text='Add up to six buttons that take guests where you want: book a table, order a cake, follow you.'
+          action={
+            canEdit && (
+              <Button onClick={() => set('links', [{ label: '', url: '' }])}>
+                <Icons.add /> Add a link
+              </Button>
+            )
+          }
+        />
+      </>
+    );
+  }
+  return framed(
+    <>
+      {pageOff}
+      <SectionCard
+        icon='link'
+        tone='sky'
+        title='Your links'
+        highlight
+        description={`Up to six, in the order guests see them.${ownerOnly}`}
+      >
+        <fieldset disabled={!canEdit} className='space-y-2'>
+          {page.links.map((link, index) => (
+            <div key={index} className='flex gap-2'>
+              <Input
+                value={link.label}
+                placeholder='Book a table'
+                maxLength={40}
+                aria-label={`Link ${index + 1} name`}
+                onChange={(e) =>
+                  set('links', page.links.map((l, i) => (i === index ? { ...l, label: e.target.value } : l)))
+                }
+              />
+              <Input
+                value={link.url}
+                placeholder='https://'
+                aria-label={`Link ${index + 1} address`}
+                onChange={(e) =>
+                  set('links', page.links.map((l, i) => (i === index ? { ...l, url: e.target.value } : l)))
+                }
+              />
+              <Button type='button' variant='ghost' onClick={() => set('links', page.links.filter((_, i) => i !== index))}>
+                Remove
+              </Button>
+            </div>
+          ))}
+          {page.links.length < 6 && (
+            <Button type='button' variant='outline' size='sm' onClick={() => set('links', [...page.links, { label: '', url: '' }])}>
+              <Icons.add /> Add a link
+            </Button>
+          )}
+        </fieldset>
+      </SectionCard>
+      {saveButton}
+    </>
   );
 }

@@ -34,6 +34,12 @@ import { useOwner, useSignOut } from '@/features/auth/use-owner';
 import { useStoreId, useStores } from '@/features/stores/api';
 import { lastStoreId } from '@/features/stores/last-store';
 import { StoreSwitcher } from '@/features/stores/store-switcher';
+import { TONES } from '@/components/layout/section-page';
+import { cn } from '@/lib/utils';
+
+/** The open page's row: a raised tile with a thin brand bar on its leading edge. */
+const ROW =
+  'relative transition-all duration-150 ease-out data-active:bg-background data-active:shadow-xs data-active:before:absolute data-active:before:inset-y-2 data-active:before:left-0 data-active:before:w-0.5 data-active:before:rounded-full data-active:before:bg-primary';
 
 export default function AppSidebar() {
   const pathname = usePathname();
@@ -136,6 +142,7 @@ function NavMainItem({ item, pathname }: { item: NavItem; pathname: string }) {
           render={<Link href={item.url} aria-label={item.title} />}
           tooltip={item.title}
           isActive={pathname === item.url}
+          className={ROW}
         >
           <Icon />
           <span>{item.title}</span>
@@ -144,7 +151,13 @@ function NavMainItem({ item, pathname }: { item: NavItem; pathname: string }) {
     );
   }
 
-  const hasActiveChild = children.some((child) => isActivePath(pathname, child.url));
+  const activeChild = (child: NavItem) =>
+    pathname === child.url ||
+    (isActivePath(pathname, child.url) &&
+      !children.some(
+        (other) => other.url.length > child.url.length && isActivePath(pathname, other.url)
+      ));
+  const hasActiveChild = children.some(activeChild);
 
   // The icon rail hides sub-items, so a group opens its links in a menu to the right instead
   if (state === 'collapsed' && !isMobile) {
@@ -176,7 +189,7 @@ function NavMainItem({ item, pathname }: { item: NavItem; pathname: string }) {
             <DropdownMenuGroup>
               {children.map((child) => {
                 const ChildIcon = child.icon ? Icons[child.icon] : null;
-                const active = isActivePath(pathname, child.url);
+                const active = activeChild(child);
                 return (
                   <DropdownMenuItem
                     key={child.title}
@@ -207,27 +220,54 @@ function NavMainItem({ item, pathname }: { item: NavItem; pathname: string }) {
         render={
           <SidebarMenuButton
             tooltip={item.title}
-            isActive={pathname === item.url}
-            className='group/collapsible'
+            className={cn('group/collapsible', ROW, hasActiveChild && 'font-medium')}
           />
         }
       >
         {item.icon && <Icon />}
         <span>{item.title}</span>
-        <Icons.chevronRight className='ml-auto transition-transform duration-200 group-data-panel-open/collapsible:rotate-90' />
+        <Icons.chevronRight className='ml-auto transition-transform duration-200 ease-out group-data-panel-open/collapsible:rotate-90' />
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        <SidebarMenuSub>
-          {children.map((child) => (
-            <SidebarMenuSubItem key={child.title}>
-              <SidebarMenuSubButton
-                render={<Link href={child.url} aria-label={child.title} />}
-                isActive={pathname === child.url}
-              >
-                <span>{child.title}</span>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
+      <CollapsibleContent className='h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0'>
+        <SidebarMenuSub className='mx-0 ml-2 gap-0.5 border-l-0 px-0 py-1'>
+          {children.map((child) => {
+            const ChildIcon = child.icon ? Icons[child.icon] : null;
+            const active = activeChild(child);
+            return (
+              <SidebarMenuSubItem key={child.title}>
+                <SidebarMenuSubButton
+                  render={
+                    <Link
+                      href={child.url}
+                      aria-label={child.title}
+                      aria-current={active ? 'page' : undefined}
+                    />
+                  }
+                  isActive={active}
+                  className={cn(
+                    'group/sub h-9 gap-2.5 px-1.5 text-sm',
+                    ROW,
+                    active && 'font-medium'
+                  )}
+                >
+                  {ChildIcon && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors duration-150 [&_svg]:size-4',
+                        active && child.tone
+                          ? TONES[child.tone].chip
+                          : 'text-muted-foreground group-hover/sub:text-sidebar-accent-foreground'
+                      )}
+                    >
+                      <ChildIcon />
+                    </span>
+                  )}
+                  <span>{child.title}</span>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            );
+          })}
         </SidebarMenuSub>
       </CollapsibleContent>
     </Collapsible>
