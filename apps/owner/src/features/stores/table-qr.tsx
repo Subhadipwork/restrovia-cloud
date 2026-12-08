@@ -736,6 +736,12 @@ export function TablePageScreen({ storeId, part }: { storeId: string; part: Tabl
           stored={data.page}
           assist={data.ordering}
           storeName={data.store_name}
+          liveUrl={
+            (
+              data.codes.find((c) => c.kind === 'table' && c.enabled && c.link && !c.replacing) ??
+              data.codes.find((c) => c.enabled && c.link && !c.replacing)
+            )?.link
+          }
           canEdit={data.addon && data.role === 'owner'}
           saving={saving}
           onSave={(page: TablePage, switchOn) =>

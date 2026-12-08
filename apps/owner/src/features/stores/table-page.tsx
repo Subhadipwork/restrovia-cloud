@@ -1,16 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import { SectionCard, SectionEmpty } from '@/components/layout/section-page';
 import { Icons } from '@/components/icons';
-import { TablePagePreview } from './table-page-preview';
+import { cn } from '@/lib/utils';
+import { BUTTON_LOOK, TablePagePreview, isDark } from './table-page-preview';
 
 /** The POS's table page settings (shared/restrovia-table-page.ts in restrovia-pos). */
 export type TablePage = {
@@ -18,6 +19,8 @@ export type TablePage = {
   title: string;
   tagline: string;
   colour: string;
+  tint: 'auto' | 'light' | 'dark';
+  style: 'default' | 'classic' | 'editorial' | 'modern';
   logo: string;
   cover: string;
   buttons: string[];
@@ -46,6 +49,8 @@ const EMPTY: TablePage = {
   title: '',
   tagline: '',
   colour: '',
+  tint: 'auto',
+  style: 'default',
   logo: '',
   cover: '',
   buttons: BUTTONS.map((b) => b.id),
@@ -55,6 +60,168 @@ const EMPTY: TablePage = {
   social: { instagram: '', facebook: '', youtube: '', maps: '' },
   fssai: ''
 };
+
+const SWATCHES = ['#826A35', '#9F1239', '#7C2D12', '#14532D', '#1E3A5F', '#1C1917', '#F4EFE6', '#FFFFFF'];
+
+const TINTS: { id: TablePage['tint']; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Follows your colour' },
+  { id: 'light', label: 'Light', hint: 'White buttons' },
+  { id: 'dark', label: 'Dark', hint: 'Charcoal buttons' }
+];
+
+const STYLES: { id: TablePage['style']; label: string; sample: string; className: string }[] = [
+  { id: 'default', label: 'Default', sample: 'Simple and clear', className: 'font-sans' },
+  { id: 'classic', label: 'Classic', sample: 'Classic', className: 'font-serif [font-variant:small-caps] tracking-wide' },
+  { id: 'editorial', label: 'Editorial', sample: 'Editorial', className: 'font-serif text-base' },
+  { id: 'modern', label: 'Modern', sample: 'MODERN', className: 'font-sans font-bold tracking-[0.12em]' }
+];
+
+/** A row of picture-like choices that behave as radio buttons. */
+function Choices<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  columns
+}: {
+  label: string;
+  value: T;
+  options: { id: T; body: React.ReactNode }[];
+  onChange: (value: T) => void;
+  columns: string;
+}) {
+  return (
+    <div role='radiogroup' aria-label={label} className={cn('grid gap-2', columns)}>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type='button'
+          role='radio'
+          aria-checked={value === option.id}
+          onClick={() => onChange(option.id)}
+          className={cn(
+            'rounded-xl border p-3 text-start transition-all duration-150 ease-out',
+            'hover:border-foreground/30 disabled:pointer-events-none disabled:opacity-60',
+            value === option.id
+              ? 'border-cyan-500 bg-cyan-500/5 ring-2 ring-cyan-500/20'
+              : 'bg-background'
+          )}
+        >
+          {option.body}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A picture with Upload / Replace and Remove, the file input kept out of sight. */
+function ImagePick({
+  label,
+  hint,
+  src,
+  round,
+  onPick,
+  onRemove
+}: {
+  label: string;
+  hint: string;
+  src: string;
+  round?: boolean;
+  onPick: (file: File | undefined) => void;
+  onRemove: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className='space-y-2'>
+      <Label>{label}</Label>
+      <div className='flex items-center gap-4'>
+        <button
+          type='button'
+          onClick={() => input.current?.click()}
+          aria-label={src ? `Replace the ${label.toLowerCase()}` : `Upload a ${label.toLowerCase()}`}
+          className={cn(
+            'bg-muted/50 hover:border-foreground/30 flex shrink-0 items-center justify-center overflow-hidden border border-dashed bg-cover bg-center transition-colors',
+            round ? 'size-20 rounded-full' : 'h-20 w-36 rounded-xl'
+          )}
+          style={src ? { backgroundImage: `url(${src})`, borderStyle: 'solid' } : undefined}
+        >
+          {!src && <Icons.media className='text-muted-foreground size-6' />}
+        </button>
+        <div className='space-y-1.5'>
+          <div className='flex gap-2'>
+            <Button type='button' variant='outline' size='sm' onClick={() => input.current?.click()}>
+              <Icons.upload /> {src ? 'Replace' : 'Upload'}
+            </Button>
+            {src && (
+              <Button type='button' variant='ghost' size='sm' className='text-destructive' onClick={onRemove}>
+                Remove
+              </Button>
+            )}
+          </div>
+          <p className='text-muted-foreground text-xs'>{hint}</p>
+        </div>
+      </div>
+      <input
+        ref={input}
+        type='file'
+        hidden
+        accept='image/png,image/jpeg,image/webp'
+        onChange={(e) => {
+          onPick(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+}
+
+/** A QR code for a real table, so the owner can open the saved page on their own phone. */
+function TryLive({ url }: { url: string | null | undefined }) {
+  const [qr, setQr] = useState('');
+  useEffect(() => {
+    let live = true;
+    if (url)
+      void QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 240 }).then(
+        (data) => live && setQr(data)
+      );
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  if (!url) {
+    return (
+      <div className='bg-card text-muted-foreground rounded-2xl border p-4 text-xs'>
+        Connect online ordering under Tables &amp; QR codes to try the live page on your phone.
+      </div>
+    );
+  }
+  return (
+    <div className='bg-card flex items-center gap-3 rounded-2xl border p-3 transition-shadow duration-150 hover:shadow-sm'>
+      <div className='size-24 shrink-0 rounded-lg border bg-white p-1'>
+        {qr && (
+          <div
+            role='img'
+            aria-label='QR code for the live table page'
+            className='size-full bg-contain bg-center bg-no-repeat'
+            style={{ backgroundImage: `url(${qr})` }}
+          />
+        )}
+      </div>
+      <div className='min-w-0 space-y-1'>
+        <p className='text-sm font-semibold'>Try the live experience</p>
+        <p className='text-muted-foreground text-xs'>Scan to open it on your phone. It shows what is saved.</p>
+        <a
+          href={url}
+          target='_blank'
+          rel='noopener noreferrer'
+          className='inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline dark:text-cyan-400'
+        >
+          Open it here <Icons.externalLink className='size-3' />
+        </a>
+      </div>
+    </div>
+  );
+}
 
 const MAX_LOGO = 100 * 1024;
 const MAX_COVER = 250 * 1024;
@@ -105,6 +272,7 @@ export function TablePageEditor({
   stored,
   assist,
   storeName,
+  liveUrl,
   canEdit,
   saving,
   onSave
@@ -114,6 +282,8 @@ export function TablePageEditor({
   /** The Ordering switches for Call waiter and Request bill; null when the POS doesn't send them. */
   assist: Assist | null | undefined;
   storeName: string;
+  /** A working table link, for the "Try the live experience" code; null before ordering is connected. */
+  liveUrl?: string | null;
   canEdit: boolean;
   saving: boolean;
   onSave: (page: TablePage, switchOn: Partial<Assist>) => void;
@@ -121,6 +291,7 @@ export function TablePageEditor({
   const [page, setPage] = useState<TablePage>({ ...EMPTY, ...stored });
   const [assistOn, setAssistOn] = useState<Assist>(assist ?? { call_waiter: true, request_bill: true });
   const [adding, setAdding] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
 
   const set = <K extends keyof TablePage>(key: K, value: TablePage[K]) =>
     setPage((p) => ({ ...p, [key]: value }));
@@ -147,6 +318,12 @@ export function TablePageEditor({
     list.splice(at, 0, id);
     set('buttons', list);
   };
+  const place = (id: string, before: string) => {
+    if (id === before || !page.buttons.includes(before)) return;
+    const list = page.buttons.filter((b) => b !== id);
+    list.splice(list.indexOf(before), 0, id);
+    set('buttons', list);
+  };
   const image = async (key: 'logo' | 'cover', file: File | undefined, max: number) => {
     if (!file) return;
     try {
@@ -169,16 +346,23 @@ export function TablePageEditor({
   );
 
   const framed = (content: React.ReactNode) => (
-    <div className='grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_240px]'>
+    <div className='grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]'>
       <div className='min-w-0 space-y-4'>{content}</div>
-      <aside className='hidden lg:sticky lg:top-4 lg:block'>
-        <p className='text-muted-foreground mb-3 text-[11px] font-semibold tracking-[0.1em] uppercase'>
-          Preview
-        </p>
-        <TablePagePreview page={page} storeName={storeName} assist={assistOn} />
+      <aside className='hidden space-y-4 lg:sticky lg:top-4 lg:block'>
+        <TryLive url={liveUrl} />
+        <div>
+          <p className='mb-3 text-[11px] font-semibold tracking-[0.1em] text-cyan-600 uppercase dark:text-cyan-400'>
+            Preview
+          </p>
+          <TablePagePreview page={page} storeName={storeName} assist={assistOn} />
+          <p className='text-muted-foreground mt-3 text-xs'>
+            Changes show here as you make them. Save to send them to your tables.
+          </p>
+        </div>
       </aside>
     </div>
   );
+  const pageColour = /^#[0-9a-f]{6}$/i.test(page.colour) ? page.colour : '';
 
   if (part === 'design') {
     return framed(
@@ -205,88 +389,177 @@ export function TablePageEditor({
 
         <SectionCard icon='text' tone='cyan' title='Title & tagline'>
           <fieldset disabled={!canEdit} className='grid gap-4'>
-            <Field label='Title' hint={`Shown at the top of the page. Empty shows "${storeName || 'your café name'}".`}>
-              <Input value={page.title} maxLength={60} onChange={(e) => set('title', e.target.value)} />
+            <Field
+              label='Title'
+              hint={`Shown at the top of the page instead of your café name. Leave it empty to show "${storeName || 'your café name'}".`}
+            >
+              <Input value={page.title} maxLength={60} placeholder={storeName} onChange={(e) => set('title', e.target.value)} />
             </Field>
             <Field label='Tagline' hint='Optional. Shown under the title.'>
-              <Input value={page.tagline} maxLength={120} onChange={(e) => set('tagline', e.target.value)} />
+              <Input value={page.tagline} maxLength={120} placeholder='Simply good coffee' onChange={(e) => set('tagline', e.target.value)} />
             </Field>
           </fieldset>
         </SectionCard>
 
-        <SectionCard icon='palette' tone='cyan' title='Brand colour' description='Used on the Order button and the menu tabs.'>
-          <fieldset disabled={!canEdit} className='flex max-w-sm gap-2'>
-            <input
-              type='color'
-              aria-label='Pick a colour'
-              className='h-9 w-12 rounded border'
-              value={page.colour || '#b45309'}
-              onChange={(e) => set('colour', e.target.value)}
+        <SectionCard icon='palette' tone='cyan' title='Brand colour' description='The page takes this colour, and the buttons and text are styled to match.'>
+          <fieldset disabled={!canEdit} className='space-y-3'>
+            <div className='flex flex-wrap items-center gap-2'>
+              {SWATCHES.map((swatch) => (
+                <button
+                  key={swatch}
+                  type='button'
+                  aria-label={`Use ${swatch}`}
+                  aria-pressed={pageColour.toLowerCase() === swatch.toLowerCase()}
+                  onClick={() => set('colour', swatch)}
+                  className={cn(
+                    'size-8 rounded-full border shadow-xs transition-transform duration-150 ease-out hover:scale-110',
+                    pageColour.toLowerCase() === swatch.toLowerCase() && 'ring-2 ring-cyan-500 ring-offset-2 ring-offset-background'
+                  )}
+                  style={{ background: swatch }}
+                />
+              ))}
+            </div>
+            <div className='flex max-w-xs items-center gap-2'>
+              <input
+                type='color'
+                aria-label='Pick any colour'
+                className='h-9 w-11 cursor-pointer rounded-md border bg-transparent p-0.5'
+                value={pageColour || '#fafafa'}
+                onChange={(e) => set('colour', e.target.value)}
+              />
+              <Input value={page.colour} placeholder='#826A35' aria-label='Colour code' className='font-mono' onChange={(e) => set('colour', e.target.value)} />
+              <Button type='button' variant='ghost' size='sm' disabled={!page.colour} onClick={() => set('colour', '')}>
+                Reset
+              </Button>
+            </div>
+          </fieldset>
+        </SectionCard>
+
+        <SectionCard icon='media' tone='cyan' title='Images' description='A cover photo across the top and your logo in a circle under it.'>
+          <fieldset disabled={!canEdit} className='grid gap-5 2xl:grid-cols-2'>
+            <ImagePick
+              label='Cover photo'
+              hint='PNG, JPEG or WebP under 250 KB. Wide photos work best.'
+              src={page.cover}
+              onPick={(file) => void image('cover', file, MAX_COVER)}
+              onRemove={() => set('cover', '')}
             />
-            <Input value={page.colour} placeholder='#1a7f5a' onChange={(e) => set('colour', e.target.value)} />
+            <ImagePick
+              label='Logo'
+              hint='PNG, JPEG or WebP under 100 KB. Square works best.'
+              src={page.logo}
+              round
+              onPick={(file) => void image('logo', file, MAX_LOGO)}
+              onRemove={() => set('logo', '')}
+            />
           </fieldset>
         </SectionCard>
 
-        <SectionCard icon='media' tone='cyan' title='Logo & cover photo'>
-          <fieldset disabled={!canEdit} className='grid gap-4 md:grid-cols-2'>
-            <Field label='Logo' hint='PNG, JPEG or WebP under 100 KB.'>
-              <div className='flex items-center gap-2'>
-                {page.logo && (
-                  <div
-                    aria-hidden
-                    className='h-10 w-10 shrink-0 rounded-full bg-contain bg-center bg-no-repeat'
-                    style={{ backgroundImage: `url(${page.logo})` }}
-                  />
-                )}
-                <Input type='file' accept='image/png,image/jpeg,image/webp' onChange={(e) => void image('logo', e.target.files?.[0], MAX_LOGO)} />
-                {page.logo && (
-                  <Button type='button' variant='ghost' size='sm' onClick={() => set('logo', '')}>
-                    Remove
-                  </Button>
-                )}
-              </div>
-            </Field>
-            <Field label='Cover photo' hint='PNG, JPEG or WebP under 250 KB.'>
-              <div className='flex items-center gap-2'>
-                <Input type='file' accept='image/png,image/jpeg,image/webp' onChange={(e) => void image('cover', e.target.files?.[0], MAX_COVER)} />
-                {page.cover && (
-                  <Button type='button' variant='ghost' size='sm' onClick={() => set('cover', '')}>
-                    Remove
-                  </Button>
-                )}
-              </div>
-            </Field>
+        <SectionCard icon='adjustments' tone='cyan' title='Button tint' description='Auto picks light buttons on a light colour and dark buttons on a dark one.'>
+          <fieldset disabled={!canEdit}>
+            <Choices
+              label='Button tint'
+              value={page.tint}
+              onChange={(tint) => set('tint', tint)}
+              columns='grid-cols-3'
+              options={TINTS.map((tint) => {
+                const bg = pageColour || '#fafafa';
+                const dark = tint.id === 'dark' || (tint.id === 'auto' && isDark(bg));
+                return {
+                  id: tint.id,
+                  body: (
+                    <>
+                      <span className='flex h-12 items-center rounded-lg px-2' style={{ background: bg }}>
+                        <span
+                          className='flex h-6 w-full items-center gap-1.5 rounded-md px-1.5 shadow-xs'
+                          style={{ background: dark ? '#262626' : '#ffffff' }}
+                        >
+                          <span className='size-3 rounded-full bg-orange-500/40' />
+                          <span className='h-1.5 w-10 rounded-full' style={{ background: dark ? '#ffffff99' : '#1c191766' }} />
+                        </span>
+                      </span>
+                      <span className='mt-2 block text-sm font-medium'>{tint.label}</span>
+                      <span className='text-muted-foreground block text-xs'>{tint.hint}</span>
+                    </>
+                  )
+                };
+              })}
+            />
+          </fieldset>
+        </SectionCard>
+
+        <SectionCard icon='text' tone='cyan' title='Style' description='The lettering for your title and buttons.'>
+          <fieldset disabled={!canEdit}>
+            <Choices
+              label='Style'
+              value={page.style}
+              onChange={(style) => set('style', style)}
+              columns='grid-cols-2'
+              options={STYLES.map((style) => ({
+                id: style.id,
+                body: (
+                  <>
+                    <span className='block text-sm font-medium'>{style.label}</span>
+                    <span className={cn('text-muted-foreground mt-0.5 block text-sm', style.className)}>
+                      {style.sample}
+                    </span>
+                  </>
+                )
+              }))}
+            />
           </fieldset>
         </SectionCard>
 
         <SectionCard
-          icon='adjustments'
+          icon='gripVertical'
           tone='cyan'
           title='Buttons'
-          description='Tick the buttons guests see, and put them in order.'
+          description='Switch on the buttons guests see and drag them into order. Whatever earns you the most goes at the top.'
         >
           <fieldset disabled={!canEdit} className='space-y-2'>
             {ordered.map((id) => {
               const on = shown(id);
+              const look = BUTTON_LOOK[id];
+              const label = BUTTONS.find((b) => b.id === id)?.label;
               return (
-                <div key={id} className='flex items-center gap-3 rounded-lg border px-3 py-2'>
-                  <Checkbox
-                    checked={on}
-                    aria-label={`Show ${BUTTONS.find((b) => b.id === id)?.label}`}
-                    onCheckedChange={(checked) => toggle(id, checked === true)}
-                  />
-                  <span className='flex-1 text-sm'>{BUTTONS.find((b) => b.id === id)?.label}</span>
-                  <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, -1)} aria-label='Move up'>
-                    ↑
+                <div
+                  key={id}
+                  draggable={canEdit && on}
+                  onDragStart={(e) => {
+                    setDragging(id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnter={() => dragging && on && place(dragging, id)}
+                  onDragOver={(e) => dragging && e.preventDefault()}
+                  onDragEnd={() => setDragging(null)}
+                  className={cn(
+                    'bg-background flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all duration-150 ease-out',
+                    on ? 'cursor-grab active:cursor-grabbing' : 'opacity-60',
+                    dragging === id && 'scale-[0.98] border-cyan-500 shadow-md'
+                  )}
+                >
+                  <Icons.gripVertical className={cn('size-4 shrink-0', on ? 'text-muted-foreground' : 'invisible')} />
+                  {look && (
+                    <span
+                      className='flex size-8 shrink-0 items-center justify-center rounded-full'
+                      style={{ background: `${look.colour}29`, color: look.colour }}
+                    >
+                      <look.Icon className='size-4' />
+                    </span>
+                  )}
+                  <span className='flex-1 text-sm font-medium'>{label}</span>
+                  <Button type='button' size='icon' variant='ghost' className='size-7' disabled={!on} onClick={() => move(id, -1)} aria-label={`Move ${label} up`}>
+                    <Icons.chevronUp />
                   </Button>
-                  <Button type='button' size='sm' variant='ghost' disabled={!on} onClick={() => move(id, 1)} aria-label='Move down'>
-                    ↓
+                  <Button type='button' size='icon' variant='ghost' className='size-7' disabled={!on} onClick={() => move(id, 1)} aria-label={`Move ${label} down`}>
+                    <Icons.chevronDown />
                   </Button>
+                  <Switch checked={on} aria-label={`Show ${label}`} onCheckedChange={(checked) => toggle(id, checked)} />
                 </div>
               );
             })}
             <p className='text-muted-foreground text-xs'>
-              Call waiter and Request bill show only on table codes. Ticking either one also switches it on
+              Call waiter and Request bill show only on table codes. Switching either one on here also switches it on
               under Ordering.
             </p>
           </fieldset>
