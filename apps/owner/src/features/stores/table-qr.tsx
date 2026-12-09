@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { toast } from 'sonner';
 import {
   AlertDialog,
@@ -19,11 +20,26 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ApiError, errorMessage, ownerApi } from '@/lib/api-client';
 import { timeAgo } from '@/lib/display';
 import type { TableQrAction, TableQrOrdering } from '@restrovia/shared';
+import {
+  CARD_TEMPLATES,
+  CUSTOM_ID,
+  CardView,
+  templateStyle,
+  useCardStyle,
+  type CardStyle
+} from './card-style';
 import { TablePageEditor, type TablePage, type TablePagePart } from './table-page';
 import {
   AddTablesDialog,
@@ -122,12 +138,6 @@ function useTableQrChange(storeId: string) {
   });
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
-  );
-
 function fill(text: string, values: { table_name: string; store_name: string; url: string }) {
   return text.replace(
     /\{(table_name|store_name|url)\}/g,
@@ -139,14 +149,14 @@ function fill(text: string, values: { table_name: string; store_name: string; ur
 async function printCards(
   codes: Code[],
   storeName: string,
-  design: { header?: string; footer?: string; accent?: string; wifi?: string }
+  design: CardDesign,
+  style: CardStyle
 ) {
   const win = window.open('', '_blank');
   if (!win) {
     toast.error('Allow pop-ups for this site to print the cards.');
     return;
   }
-  const accent = /^#[0-9a-f]{6}$/i.test(design.accent ?? '') ? design.accent! : '#111111';
   const cards = await Promise.all(
     codes.map(async (code) => {
       const values = {
@@ -155,32 +165,244 @@ async function printCards(
         url: code.link!
       };
       const qr = await QRCode.toDataURL(code.link!, { errorCorrectionLevel: 'M', margin: 1, width: 360 });
-      const header = fill(design.header || 'Scan to order', values);
-      const footer = fill(design.footer || '{table_name}', values);
-      return `<div class="card">
-        <div class="store">${escapeHtml(storeName)}</div>
-        <div class="header">${escapeHtml(header)}</div>
-        <img src="${qr}" alt="" />
-        <div class="footer">${escapeHtml(footer)}</div>
-        ${design.wifi ? `<div class="wifi">${escapeHtml(design.wifi)}</div>` : ''}
-      </div>`;
+      return `<div class="card">${renderToStaticMarkup(
+        <CardView style={style} text={cardText(values, storeName, design, qr)} />
+      )}</div>`;
     })
   );
   win.document.write(`<!doctype html><html><head><title>Table QR cards</title><style>
     @page { size: A4; margin: 10mm; }
-    body { margin: 0; font-family: system-ui, sans-serif; }
-    .sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
-    .card { border: 1px dashed #bbb; border-radius: 4mm; padding: 6mm; text-align: center;
-      break-inside: avoid; height: 82mm; display: flex; flex-direction: column; align-items: center;
-      justify-content: center; gap: 2mm; }
-    .store { font-size: 11pt; color: #555; }
-    .header { font-size: 14pt; font-weight: 600; color: ${accent}; }
-    .card img { width: 45mm; height: 45mm; }
-    .footer { font-size: 18pt; font-weight: 700; }
-    .wifi { font-size: 9pt; color: #555; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0; }
+    .sheet { display: grid; grid-template-columns: 80mm 80mm; gap: 8mm; justify-content: center; }
+    .card { break-inside: avoid; font-size: 14pt; }
   </style></head><body><div class="sheet">${cards.join('')}</div></body></html>`);
   win.document.close();
   win.addEventListener('load', () => win.print());
+}
+
+const fileSafe = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'table';
+
+function saveFile(href: string, name: string) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+/** Downloads the bare QR code for one table: no card, text or colours. */
+async function exportQr(code: Code, storeName: string, format: 'png' | 'svg') {
+  const name = `${fileSafe(storeName)}-${fileSafe(code.kind === 'counter' ? 'Counter' : code.label)}-qr.${format}`;
+  if (format === 'png') {
+    saveFile(await QRCode.toDataURL(code.link!, { errorCorrectionLevel: 'M', margin: 2, width: 1024 }), name);
+    return;
+  }
+  const svg = await QRCode.toString(code.link!, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 });
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  saveFile(url, name);
+  URL.revokeObjectURL(url);
+}
+
+async function exportQrs(codes: Code[], storeName: string) {
+  for (const code of codes) {
+    await exportQr(code, storeName, 'png');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+function cardText(
+  values: { table_name: string; store_name: string; url: string },
+  storeName: string,
+  design: CardDesign,
+  qr: string | null
+) {
+  return {
+    store: storeName,
+    header: fill(design.header || 'Scan to order', values),
+    table: values.table_name,
+    footer: fill(design.footer || '{table_name}', values),
+    qr,
+    alt: `QR code for ${values.table_name}`
+  };
+}
+
+type CardDesign = { header?: string; footer?: string; accent?: string; wifi?: string };
+
+const SWATCH = ['bg', 'ink', 'accent'] as const;
+const SWATCH_LABEL = { bg: 'Card', ink: 'Text', accent: 'Highlight' } as const;
+
+/** Card design: pick a ready-made card or make your own, with the real QR code shown live. */
+function CardDesignDialog({
+  code,
+  storeName,
+  design,
+  style,
+  onStyle,
+  onClose
+}: {
+  code: Code | null;
+  storeName: string;
+  design: CardDesign;
+  style: CardStyle;
+  onStyle: (style: CardStyle) => void;
+  onClose: () => void;
+}) {
+  const [qr, setQr] = useState<{ link: string; src: string } | null>(null);
+  const link = code?.link ?? null;
+  useEffect(() => {
+    if (!link) return;
+    let live = true;
+    QRCode.toDataURL(link, { errorCorrectionLevel: 'M', margin: 1, width: 360 }).then(
+      (src) => live && setQr({ link, src }),
+      () => live && setQr(null)
+    );
+    return () => {
+      live = false;
+    };
+  }, [link]);
+
+  const values = {
+    table_name: code?.kind === 'counter' ? 'Counter' : (code?.label ?? ''),
+    store_name: storeName,
+    url: link ?? ''
+  };
+  const custom = (patch: Partial<CardStyle>) => onStyle({ ...style, ...patch, template: CUSTOM_ID });
+  return (
+    <Dialog open={!!code} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className='max-h-[92vh] overflow-y-auto sm:max-w-lg'>
+        <DialogHeader>
+          <DialogTitle>Card design · {values.table_name}</DialogTitle>
+          <DialogDescription>
+            Pick a ready-made card or make your own. Printing uses this design. It is saved in this
+            browser.
+          </DialogDescription>
+        </DialogHeader>
+        <div className='mx-auto w-64' style={{ fontSize: 16 }}>
+          <CardView
+            style={style}
+            text={cardText(values, storeName, design, qr?.link === link ? qr.src : null)}
+          />
+        </div>
+        {link && (
+          <a className='text-muted-foreground truncate text-center text-xs underline' href={link} target='_blank' rel='noreferrer'>
+            Open the table page
+          </a>
+        )}
+        {code && link && (
+          <div className='flex flex-wrap items-center justify-center gap-2'>
+            <span className='text-muted-foreground text-xs'>QR code only, no design:</span>
+            <Button size='sm' variant='outline' onClick={() => void exportQr(code, storeName, 'png')}>
+              Download PNG
+            </Button>
+            <Button size='sm' variant='outline' onClick={() => void exportQr(code, storeName, 'svg')}>
+              Download SVG
+            </Button>
+          </div>
+        )}
+        <div className='space-y-2'>
+          <p className='text-sm font-medium'>Ready-made cards</p>
+          <div className='grid grid-cols-4 gap-2'>
+            {CARD_TEMPLATES.map((t) => {
+              const thumb = { ...templateStyle(t.id) };
+              return (
+                <button
+                  key={t.id}
+                  type='button'
+                  aria-pressed={style.template === t.id}
+                  aria-label={`${t.name}: ${t.hint}`}
+                  onClick={() => onStyle(thumb)}
+                  className={`rounded-lg border p-1.5 text-left text-xs ${style.template === t.id ? 'ring-primary ring-2' : ''}`}
+                >
+                  <span className='pointer-events-none block' style={{ fontSize: 4.2 }} aria-hidden>
+                    <CardView
+                      style={thumb}
+                      text={cardText(values, storeName, design, qr?.link === link ? qr.src : null)}
+                    />
+                  </span>
+                  <span className='mt-1 block truncate font-medium'>{t.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className='space-y-3'>
+          <p className='text-sm font-medium'>
+            Make your own{style.template === CUSTOM_ID && <Badge className='ml-2' variant='secondary'>In use</Badge>}
+          </p>
+          <div className='flex flex-wrap gap-4'>
+            {SWATCH.map((field) => (
+              <label key={field} className='flex items-center gap-2 text-sm'>
+                <input
+                  type='color'
+                  aria-label={`${SWATCH_LABEL[field]} colour`}
+                  value={style[field]}
+                  onChange={(e) => custom({ [field]: e.target.value })}
+                  className='size-8 cursor-pointer rounded border bg-transparent p-0'
+                />
+                {SWATCH_LABEL[field]}
+              </label>
+            ))}
+          </div>
+          <div className='flex flex-wrap items-center gap-4 text-sm'>
+            <label className='flex items-center gap-2'>
+              Layout
+              <select
+                aria-label='Layout'
+                value={style.layout}
+                onChange={(e) => custom({ layout: e.target.value as CardStyle['layout'] })}
+                className='bg-background rounded-md border px-2 py-1'
+              >
+                <option value='steps'>Steps</option>
+                <option value='poster'>Poster</option>
+                <option value='menu'>Bold menu</option>
+                <option value='label'>Labels</option>
+                <option value='stack'>Simple</option>
+              </select>
+            </label>
+            <label className='flex items-center gap-2'>
+              Corners
+              <input
+                type='range'
+                min={0}
+                max={32}
+                aria-label='Corner roundness'
+                value={style.radius}
+                onChange={(e) => custom({ radius: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+          {style.layout === 'stack' && (
+            <div className='flex flex-wrap items-center gap-4 text-sm'>
+              <label className='flex items-center gap-2'>
+                Border
+                <select
+                  aria-label='Border'
+                  value={style.frame}
+                  onChange={(e) => custom({ frame: e.target.value as CardStyle['frame'] })}
+                  className='bg-background rounded-md border px-2 py-1'
+                >
+                  <option value='none'>None</option>
+                  <option value='thin'>Thin line</option>
+                  <option value='dashed'>Dashed</option>
+                  <option value='solid'>Coloured</option>
+                </select>
+              </label>
+              <div className='flex items-center gap-2'>
+                <Switch aria-label='Coloured header band' checked={style.band} onCheckedChange={(on) => custom({ band: on })} />
+                Header band
+              </div>
+              <div className='flex items-center gap-2'>
+                <Switch aria-label='White panel behind the code' checked={style.panel} onCheckedChange={(on) => custom({ panel: on })} />
+                Panel behind code
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function Note({ children }: { children: React.ReactNode }) {
@@ -303,6 +525,8 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
   const [editing, setEditing] = useState<PortalTable | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [removing, setRemoving] = useState<PortalTable | null>(null);
+  const [previewing, setPreviewing] = useState<Code | null>(null);
+  const [cardStyle, setCardStyle] = useCardStyle(storeId);
 
   const synced = data?.synced ? data : null;
   const floors = useMemo(
@@ -416,6 +640,15 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
       </div>
       {code && (
         <>
+          <Button
+            size='sm'
+            variant='ghost'
+            aria-label={`Preview the card for ${title}`}
+            disabled={!printable(code)}
+            onClick={() => setPreviewing(code)}
+          >
+            Preview
+          </Button>
           <Switch
             aria-label={`${title} code on`}
             checked={code.enabled}
@@ -475,9 +708,23 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
           <Button
             variant='outline'
             disabled={toPrint.length === 0}
-            onClick={() => void printCards(toPrint, data.store_name, data.design)}
+            onClick={() => void printCards(toPrint, data.store_name, data.design, cardStyle)}
           >
             Print {toPrint.length > 0 ? toPrint.length : ''} cards
+          </Button>
+          <Button
+            variant='outline'
+            disabled={toPrint.length === 0}
+            onClick={() => void exportQrs(toPrint, data.store_name)}
+          >
+            Export {toPrint.length > 0 ? toPrint.length : ''} QR only
+          </Button>
+          <Button
+            variant='outline'
+            disabled={!data.codes.some((c) => printable(c))}
+            onClick={() => setPreviewing(data.codes.find((c) => printable(c)) ?? null)}
+          >
+            Card design
           </Button>
           <Button
             variant='outline'
@@ -578,6 +825,14 @@ export function TableQrScreen({ storeId }: { storeId: string }) {
 
       <ChangesCard changes={data.changes} tables={data.tables} />
 
+      <CardDesignDialog
+        code={previewing}
+        storeName={data.store_name}
+        design={data.design}
+        style={cardStyle}
+        onStyle={setCardStyle}
+        onClose={() => setPreviewing(null)}
+      />
       <AddTablesDialog
         key={adding ? 'adding' : 'closed'}
         open={adding}
