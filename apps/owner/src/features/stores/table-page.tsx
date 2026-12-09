@@ -223,24 +223,50 @@ function TryLive({ url }: { url: string | null | undefined }) {
   );
 }
 
-const MAX_LOGO = 100 * 1024;
-const MAX_COVER = 250 * 1024;
+/** The largest photo an owner can pick; it is shrunk and saved as WebP before it is stored. */
+const MAX_PICK = 15 * 1024 * 1024;
+/** What the POS stores for each image (shared/restrovia-table-page.ts in restrovia-pos). */
+const LOGO = { side: 512, bytes: 100 * 1024, alpha: true };
+const COVER = { side: 1600, bytes: 250 * 1024, alpha: false };
+type ImageFit = typeof LOGO;
 
-function readImage(file: File, max: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      reject(new Error('Use a PNG, JPEG or WebP image.'));
-      return;
+const decodedBytes = (dataUrl: string) =>
+  Math.floor(((dataUrl.length - dataUrl.indexOf(',') - 1) * 3) / 4);
+
+/**
+ * Shrinks a picked image and saves it as WebP under the POS limit, stepping the quality and then the
+ * size down until it fits. Browsers that cannot write WebP get JPEG, or PNG where transparency matters.
+ */
+async function readImage(file: File, fit: ImageFit): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('Use a PNG, JPEG or WebP image.');
+  }
+  if (file.size > MAX_PICK) throw new Error('The image must be under 15 MB.');
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    throw new Error('The image could not be read.');
+  }
+  try {
+    for (let side = fit.side; side >= 160; side = Math.round(side * 0.8)) {
+      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.86, 0.76, 0.66]) {
+        let data = canvas.toDataURL('image/webp', quality);
+        if (!data.startsWith('data:image/webp')) {
+          data = canvas.toDataURL(fit.alpha ? 'image/png' : 'image/jpeg', quality);
+        }
+        if (decodedBytes(data) <= fit.bytes) return data;
+      }
     }
-    if (file.size > max) {
-      reject(new Error(`The image must be under ${Math.round(max / 1024)} KB.`));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('The image could not be read.'));
-    reader.readAsDataURL(file);
-  });
+  } finally {
+    bitmap.close();
+  }
+  throw new Error('This image could not be made small enough. Try another photo.');
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -324,10 +350,14 @@ export function TablePageEditor({
     list.splice(list.indexOf(before), 0, id);
     set('buttons', list);
   };
-  const image = async (key: 'logo' | 'cover', file: File | undefined, max: number) => {
+  const image = async (key: 'logo' | 'cover', file: File | undefined, fit: ImageFit) => {
     if (!file) return;
     try {
-      set(key, await readImage(file, max));
+      const data = await readImage(file, fit);
+      set(key, data);
+      const kind = data.slice('data:image/'.length, data.indexOf(';')).toUpperCase();
+      const size = Math.round(decodedBytes(data) / 1024);
+      toast.success(`Ready as ${kind}, ${size} KB. Save to publish it.`);
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -439,17 +469,17 @@ export function TablePageEditor({
           <fieldset disabled={!canEdit} className='grid gap-5 2xl:grid-cols-2'>
             <ImagePick
               label='Cover photo'
-              hint='PNG, JPEG or WebP under 250 KB. Wide photos work best.'
+              hint='PNG, JPEG or WebP up to 15 MB. It is shrunk and saved as WebP. Wide photos work best.'
               src={page.cover}
-              onPick={(file) => void image('cover', file, MAX_COVER)}
+              onPick={(file) => void image('cover', file, COVER)}
               onRemove={() => set('cover', '')}
             />
             <ImagePick
               label='Logo'
-              hint='PNG, JPEG or WebP under 100 KB. Square works best.'
+              hint='PNG, JPEG or WebP up to 15 MB. It is shrunk and saved as WebP. Square works best.'
               src={page.logo}
               round
-              onPick={(file) => void image('logo', file, MAX_LOGO)}
+              onPick={(file) => void image('logo', file, LOGO)}
               onRemove={() => set('logo', '')}
             />
           </fieldset>
