@@ -226,7 +226,7 @@ function TryLive({ url }: { url: string | null | undefined }) {
 /** The largest photo an owner can pick; it is shrunk and saved as WebP before it is stored. */
 const MAX_PICK = 15 * 1024 * 1024;
 /** What the POS stores for each image (shared/restrovia-table-page.ts in restrovia-pos). */
-const LOGO = { side: 512, bytes: 100 * 1024, alpha: true };
+export const LOGO = { side: 512, bytes: 100 * 1024, alpha: true };
 const COVER = { side: 1600, bytes: 250 * 1024, alpha: false };
 type ImageFit = typeof LOGO;
 
@@ -237,7 +237,7 @@ const decodedBytes = (dataUrl: string) =>
  * Shrinks a picked image and saves it as WebP under the POS limit, stepping the quality and then the
  * size down until it fits. Browsers that cannot write WebP get JPEG, or PNG where transparency matters.
  */
-async function readImage(file: File, fit: ImageFit): Promise<string> {
+export async function readImage(file: File, fit: ImageFit): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     throw new Error('Use a PNG, JPEG or WebP image.');
   }
