@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
-export type CardLayout = 'stack' | 'steps' | 'poster' | 'menu' | 'label';
+export type CardLayout = 'stack' | 'steps' | 'poster' | 'menu' | 'label' | 'arch' | 'wave' | 'ticket' | 'glow';
 
 export type CardStyle = {
   template: string;
@@ -67,6 +67,30 @@ export const CARD_TEMPLATES: Template[] = [
     name: 'Banner',
     hint: 'Coloured header band',
     style: { layout: 'stack', bg: '#ffffff', ink: '#111111', accent: '#2563eb', frame: 'thin', radius: 12, band: true, panel: false }
+  },
+  {
+    id: 'arch',
+    name: 'Elegant arch',
+    hint: 'Cream and gold, serif',
+    style: { layout: 'arch', bg: '#f7f1e5', ink: '#2b2418', accent: '#a8813a', frame: 'none', radius: 16, band: false, panel: true }
+  },
+  {
+    id: 'wave',
+    name: 'Wave',
+    hint: 'Colour top, white below',
+    style: { layout: 'wave', bg: '#ffffff', ink: '#1f2937', accent: '#0f766e', frame: 'none', radius: 20, band: false, panel: true }
+  },
+  {
+    id: 'ticket',
+    name: 'Ticket',
+    hint: 'Tear-off table stub',
+    style: { layout: 'ticket', bg: '#7c1d2b', ink: '#fff4e6', accent: '#f4b942', frame: 'none', radius: 18, band: false, panel: true }
+  },
+  {
+    id: 'glow',
+    name: 'Night glow',
+    hint: 'Dark with a soft glow',
+    style: { layout: 'glow', bg: '#0b1020', ink: '#ffffff', accent: '#22d3ee', frame: 'none', radius: 22, band: false, panel: true }
   }
 ];
 
@@ -79,7 +103,7 @@ export function templateStyle(id: string): CardStyle {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const FRAMES = ['none', 'thin', 'dashed', 'solid'] as const;
-const LAYOUTS = ['stack', 'steps', 'poster', 'menu', 'label'] as const;
+const LAYOUTS = ['stack', 'steps', 'poster', 'menu', 'label', 'arch', 'wave', 'ticket', 'glow'] as const;
 
 function clean(value: unknown): CardStyle {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<CardStyle>;
@@ -101,7 +125,7 @@ function clean(value: unknown): CardStyle {
   };
 }
 
-const storageKey = (storeId: string) => `restrovia.table-qr.card-style.${storeId}`;
+export const STEPS = ['Scan the QR code', 'Open the table page', 'Order or call staff'];
 
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
@@ -113,19 +137,36 @@ const subscribe = (fn: () => void) => {
   };
 };
 
-/** The chosen card style, kept in this browser for this café. */
-export function useCardStyle(storeId: string) {
+export function useStored(key: string) {
   const raw = useSyncExternalStore(
     subscribe,
     () => {
       try {
-        return localStorage.getItem(storageKey(storeId));
+        return localStorage.getItem(key);
       } catch {
         return null;
       }
     },
     () => null
   );
+  const save = useCallback(
+    (value: unknown) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        return false;
+      }
+      listeners.forEach((fn) => fn());
+      return true;
+    },
+    [key]
+  );
+  return [raw, save] as const;
+}
+
+/** The chosen card style, kept in this browser for this café. */
+export function useCardStyle(storeId: string) {
+  const [raw, save] = useStored(`restrovia.table-qr.card-style.${storeId}`);
   const style = useMemo(() => {
     try {
       return raw ? clean(JSON.parse(raw)) : templateStyle('forest');
@@ -133,19 +174,27 @@ export function useCardStyle(storeId: string) {
       return templateStyle('forest');
     }
   }, [raw]);
+  return [style, save as (next: CardStyle) => boolean] as const;
+}
 
-  const update = useCallback(
-    (next: CardStyle) => {
-      try {
-        localStorage.setItem(storageKey(storeId), JSON.stringify(next));
-      } catch {
-        /* storage full or blocked: the style cannot be saved */
-      }
-      listeners.forEach((fn) => fn());
-    },
-    [storeId]
-  );
-  return [style, update] as const;
+/** `src: null` means nothing chosen here, so the café's own logo is used; '' means no logo. */
+export type CardLogo = { src: string | null; inQr: boolean };
+
+const IMAGE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+/** Kept apart from the style, so picking another card keeps the logo. */
+export function useCardLogo(storeId: string) {
+  const [raw, save] = useStored(`restrovia.table-qr.card-logo.${storeId}`);
+  const logo = useMemo<CardLogo>(() => {
+    try {
+      const v = (raw ? JSON.parse(raw) : {}) as Partial<CardLogo>;
+      const src = v.src === '' || IMAGE.test(v.src ?? '') ? v.src! : null;
+      return { src, inQr: v.inQr === true };
+    } catch {
+      return { src: null, inQr: false };
+    }
+  }, [raw]);
+  return [logo, save as (next: CardLogo) => boolean] as const;
 }
 
 const FRAME_CSS: Record<CardStyle['frame'], (c: CardStyle) => string> = {
@@ -155,7 +204,39 @@ const FRAME_CSS: Record<CardStyle['frame'], (c: CardStyle) => string> = {
   solid: (c) => `3px solid ${c.accent}`
 };
 
+/** The owner's own wording. A missing field keeps the suggested text; '' leaves that line off. */
+export type CardWords = { store?: string; header?: string; hint?: string; footer?: string; steps?: string[] };
+
+export const HEADLINES = ['Scan to order', 'Scan for our menu', 'Order from your table', 'Scan. Order. Enjoy.', 'स्कैन करें, ऑर्डर करें'];
+export const HINT = 'Scan with your phone camera';
+
+/** Which lines each layout draws, so the editor only offers text that shows. */
+export const HINT_LAYOUTS: CardLayout[] = ['steps', 'poster', 'arch', 'wave', 'ticket', 'glow'];
+export const FOOTER_LAYOUTS: CardLayout[] = ['menu', 'label', 'stack', 'wave', 'glow'];
+
+export function useCardWords(storeId: string) {
+  const [raw, save] = useStored(`restrovia.table-qr.card-words.${storeId}`);
+  const words = useMemo<CardWords>(() => {
+    try {
+      const v = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+      const line = (x: unknown) => (typeof x === 'string' ? x.slice(0, 40) : undefined);
+      return {
+        store: line(v.store),
+        header: line(v.header),
+        hint: line(v.hint),
+        footer: line(v.footer),
+        steps: Array.isArray(v.steps) ? STEPS.map((step, i) => line(v.steps && (v.steps as unknown[])[i]) ?? step) : undefined
+      };
+    } catch {
+      return {};
+    }
+  }, [raw]);
+  return [words, save as (next: CardWords) => boolean] as const;
+}
+
 export type CardText = {
+  hint: string;
+  steps: string[];
   store: string;
   header: string;
   /** The table's name on its own, e.g. "T4" or "Counter". */
@@ -163,16 +244,49 @@ export type CardText = {
   footer: string;
   qr: string | null;
   alt: string;
+  logo: string;
+  /** Draw the logo over the middle of the code; the code must then use error level H. */
+  logoInQr: boolean;
 };
 
-const STEPS = ['Scan the QR code', 'Open the table page', 'Order or call staff'];
 const DISPLAY = "'Arial Black','Helvetica Neue',Arial,sans-serif";
 const SANS = 'system-ui, sans-serif';
+
+/** Shrinks a long headline so the card's fixed height still holds everything. */
+const fit = (text: string, em: number) => `${em * Math.min(1, Math.max(0.55, Math.sqrt(17 / Math.max(1, text.length))))}em`;
 
 /** First word and the rest, so a headline can be styled in two parts. */
 function split(header: string): [string, string] {
   const words = header.trim().split(/\s+/);
   return [words[0] ?? '', words.slice(1).join(' ')];
+}
+
+function QrImage({ text }: { text: CardText }) {
+  if (!text.qr) return <div style={{ width: '100%', aspectRatio: '1' }} />;
+  return (
+    <div style={{ position: 'relative', width: '100%', lineHeight: 0 }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={text.qr} alt={text.alt} style={{ width: '100%', display: 'block' }} />
+      {text.logo && text.logoInQr && (
+        <div
+          style={{
+            position: 'absolute',
+            top: '39%',
+            left: '39%',
+            width: '22%',
+            height: '22%',
+            background: '#ffffff',
+            borderRadius: '18%',
+            padding: '1.2%',
+            boxSizing: 'border-box'
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={text.logo} alt='' style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Qr({ text, style, size, ring }: { text: CardText; style: CardStyle; size: string; ring?: string }) {
@@ -183,16 +297,46 @@ function Qr({ text, style, size, ring }: { text: CardText; style: CardStyle; siz
         padding: style.panel ? '0.6em' : 0,
         borderRadius: '0.7em',
         width: size,
-        aspectRatio: '1',
         boxSizing: 'border-box',
-        display: 'flex',
         border: ring
       }}
     >
-      {text.qr ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={text.qr} alt={text.alt} style={{ width: '100%', height: '100%' }} />
-      ) : null}
+      <QrImage text={text} />
+    </div>
+  );
+}
+
+/** The logo in a white tile, so any logo reads on any card colour. Nothing when there is no logo. */
+function Logo({ text, size = 3, round = false, ring }: { text: CardText; size?: number; round?: boolean; ring?: string }) {
+  if (!text.logo) return null;
+  return (
+    <div
+      style={{
+        width: `${size}em`,
+        height: `${size}em`,
+        flexShrink: 0,
+        background: '#ffffff',
+        borderRadius: round ? '50%' : '0.6em',
+        border: ring,
+        padding: round ? '0.4em' : '0.25em',
+        boxSizing: 'border-box',
+        overflow: 'hidden'
+      }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={text.logo} alt='' style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+    </div>
+  );
+}
+
+/** Logo beside the café's name, for cards where height is tight. */
+function Brand({ text, style, logoSize = 2.8 }: { text: CardText; style?: React.CSSProperties; logoSize?: number }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.55em' }}>
+      <Logo text={text} size={logoSize} />
+      <span style={{ fontSize: '0.8em', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', ...style }}>
+        {text.store}
+      </span>
     </div>
   );
 }
@@ -247,10 +391,21 @@ const Pin = ({ colour }: { colour: string }) => (
   </svg>
 );
 
+/** A half-circle bite out of a ticket's tear line. */
+const notch = (side: 'left' | 'right'): React.CSSProperties => ({
+  position: 'absolute',
+  top: '-0.8em',
+  [side]: '-0.8em',
+  width: '1.6em',
+  height: '1.6em',
+  borderRadius: '50%',
+  background: '#ffffff'
+});
+
 /** One card. Sizes are in em, so the caller sets the font size to scale it (preview or print). */
 export function CardView({ style, text }: { style: CardStyle; text: CardText }) {
   const outer: React.CSSProperties = {
-    background: style.bg,
+    backgroundColor: style.bg,
     color: style.ink,
     border: FRAME_CSS[style.frame](style),
     borderRadius: `${style.radius / 16}em`,
@@ -263,17 +418,21 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
     width: '100%',
     boxSizing: 'border-box'
   };
-  const tall: React.CSSProperties = { ...outer, aspectRatio: '0.6', justifyContent: 'space-between' };
+  const tall: React.CSSProperties = {
+    ...outer,
+    aspectRatio: '0.6',
+    justifyContent: 'space-between',
+    backgroundImage:
+      'radial-gradient(circle at 15% 0%, rgba(255,255,255,0.18), transparent 55%), radial-gradient(circle at 100% 100%, rgba(0,0,0,0.18), transparent 55%)'
+  };
   const [first, rest] = split(text.header);
 
   if (style.layout === 'steps') {
     return (
       <div style={tall}>
         <div style={{ padding: '1.1em 1em 0', width: '100%', boxSizing: 'border-box' }}>
-          <div style={{ fontSize: '0.8em', fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase' }}>
-            {text.store}
-          </div>
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: '1.35em', lineHeight: 1.1, marginTop: '0.5em' }}>
+          <Brand text={text} />
+          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.35), lineHeight: 1.1, marginTop: '0.5em' }}>
             {text.header}
           </div>
           <div style={{ color: style.accent, fontFamily: DISPLAY, fontWeight: 900, fontSize: '1.9em', lineHeight: 1.1, marginTop: '0.15em' }}>
@@ -301,15 +460,10 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
           </div>
           <div style={{ position: 'relative', background: '#fff', borderRadius: '0.9em', padding: '1.1em 0.8em 0.8em' }}>
             <Corners colour={style.accent} />
-            {text.qr ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={text.qr} alt={text.alt} style={{ width: '100%', display: 'block' }} />
-            ) : (
-              <div style={{ aspectRatio: '1' }} />
-            )}
+            <QrImage text={text} />
           </div>
         </div>
-        <div style={{ fontSize: '0.78em', opacity: 0.9, color: style.ink, marginTop: '0.4em' }}>Scan with your phone camera</div>
+        <div style={{ fontSize: '0.78em', opacity: 0.9, color: style.ink, marginTop: '0.4em' }}>{text.hint}</div>
         <div
           style={{
             background: 'rgba(0,0,0,0.28)',
@@ -320,8 +474,9 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
             boxSizing: 'border-box'
           }}
         >
-          {STEPS.map((label, i) => (
-            <div key={label} style={{ width: '30%', fontSize: '0.62em', lineHeight: 1.2 }}>
+          {text.steps.map((label, i) => (
+            // eslint-disable-next-line react/no-array-index-key
+            <div key={i} style={{ width: '30%', fontSize: '0.62em', lineHeight: 1.2 }}>
               <div
                 style={{
                   margin: '0 auto 0.4em',
@@ -351,13 +506,11 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
     return (
       <div style={tall}>
         <div style={{ padding: '1em 1em 0', width: '100%', boxSizing: 'border-box' }}>
-          <div style={{ fontSize: '0.75em', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase', color: style.accent }}>
-            {text.store}
-          </div>
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: '3em', lineHeight: 1, textTransform: 'uppercase', marginTop: '0.2em' }}>
+          <Brand text={text} style={{ fontSize: '0.75em', color: style.accent }} />
+          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 3), lineHeight: 1, textTransform: 'uppercase', marginTop: '0.2em' }}>
             {first}
           </div>
-          <div style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontWeight: 700, fontSize: '1.9em', lineHeight: 1, color: style.accent }}>
+          <div style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontWeight: 700, fontSize: fit(text.header, 1.9), lineHeight: 1, color: style.accent }}>
             {rest}
           </div>
         </div>
@@ -383,7 +536,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
           </div>
         </div>
         <div style={{ background: 'rgba(0,0,0,0.35)', width: '100%', padding: '0.6em', fontSize: '0.78em', fontWeight: 600 }}>
-          Scan with your phone camera
+          {text.hint}
         </div>
       </div>
     );
@@ -392,9 +545,10 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
   if (style.layout === 'menu') {
     return (
       <div style={{ ...tall, padding: '1.2em 0.8em 1em' }}>
+        <Logo text={text} size={3} round />
         <div style={{ fontFamily: DISPLAY, fontWeight: 900, textTransform: 'uppercase', lineHeight: 1 }}>
-          <div style={{ fontSize: '1.7em' }}>{first}</div>
-          <div style={{ fontSize: '2.5em', color: style.accent }}>{rest}</div>
+          <div style={{ fontSize: fit(text.header, 1.7) }}>{first}</div>
+          <div style={{ fontSize: fit(text.header, 2.5), color: style.accent }}>{rest}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5em', width: '100%' }}>
           <Fork colour={style.ink} />
@@ -418,7 +572,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
           <span style={{ background: '#fff', borderRadius: '50%', padding: '0.2em', display: 'flex' }}>
             <Phone colour='#111111' />
           </span>
-          Scan me · {text.table}
+          Scan me{text.footer && ` · ${text.footer}`}
         </div>
       </div>
     );
@@ -438,29 +592,163 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
     return (
       <div style={{ ...tall, padding: '1.1em', alignItems: 'flex-start', textAlign: 'left' }}>
         <div>
-          <div style={{ ...chip, background: '#ffffff', color: '#111111', fontSize: '0.6em', padding: '0.15em 0.5em' }}>
-            {text.store}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5em' }}>
+            <Logo text={text} size={2.8} />
+            <div style={{ ...chip, background: '#ffffff', color: '#111111', fontSize: '0.6em', padding: '0.15em 0.5em' }}>
+              {text.store}
+            </div>
           </div>
           <div style={{ marginTop: '0.5em' }}>
-            <div style={{ ...chip, fontSize: '1.6em' }}>{first}</div>
+            <div style={{ ...chip, fontSize: fit(text.header, 1.6) }}>{first}</div>
           </div>
           {rest && (
             <div>
-              <div style={{ ...chip, fontSize: '1.6em' }}>{rest}</div>
+              <div style={{ ...chip, fontSize: fit(text.header, 1.6) }}>{rest}</div>
             </div>
           )}
         </div>
         <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
           <Qr text={text} style={style} size='72%' />
         </div>
-        <div style={{ ...chip, fontSize: '1.1em', alignSelf: 'center' }}>{text.footer}</div>
+        {text.footer && <div style={{ ...chip, fontSize: '1.1em', alignSelf: 'center' }}>{text.footer}</div>}
+      </div>
+    );
+  }
+
+  if (style.layout === 'arch') {
+    const serif = "Georgia, 'Times New Roman', serif";
+    return (
+      <div style={{ ...tall, backgroundImage: 'none', padding: '0.7em' }}>
+        <div
+          style={{
+            flex: 1,
+            width: '100%',
+            boxSizing: 'border-box',
+            border: `0.12em solid ${style.accent}`,
+            borderRadius: '9em 9em 0.8em 0.8em',
+            padding: '1.4em 0.8em 1em',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'space-between'
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5em' }}>
+            <Logo text={text} size={3.6} round ring={`0.12em solid ${style.accent}`} />
+            <div style={{ fontSize: '0.7em', fontWeight: 700, letterSpacing: '0.28em', textTransform: 'uppercase' }}>
+              {text.store}
+            </div>
+          </div>
+          <div style={{ fontFamily: serif, fontStyle: 'italic', fontSize: fit(text.header, 1.4), lineHeight: 1.15 }}>{text.header}</div>
+          <div style={{ width: '66%', padding: '0.5em', background: '#fff', border: `0.1em solid ${style.accent}`, borderRadius: '0.4em' }}>
+            <QrImage text={text} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6em', color: style.accent }}>
+            <span style={{ width: '2.2em', height: '0.1em', background: style.accent }} />
+            <span style={{ fontFamily: serif, fontWeight: 700, fontSize: '1.7em', lineHeight: 1 }}>{text.table}</span>
+            <span style={{ width: '2.2em', height: '0.1em', background: style.accent }} />
+          </div>
+          <div style={{ fontSize: '0.62em', letterSpacing: '0.2em', textTransform: 'uppercase', opacity: 0.75 }}>
+            {text.hint}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (style.layout === 'wave') {
+    return (
+      <div style={{ ...tall, backgroundImage: 'none' }}>
+        <div style={{ width: '100%', color: '#ffffff' }}>
+          <div style={{ background: style.accent, padding: '1.2em 1em 0.4em', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5em' }}>
+            <Logo text={text} size={3.4} round />
+            <div style={{ fontSize: '0.75em', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase' }}>{text.store}</div>
+            <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.55), lineHeight: 1.1 }}>{text.header}</div>
+          </div>
+          <svg viewBox='0 0 100 14' preserveAspectRatio='none' style={{ display: 'block', width: '100%', height: '2em', marginTop: '-1px' }} aria-hidden>
+            <path d='M0 0h100v6C78 18 56-2 34 6 20 11 8 11 0 8z' fill={style.accent} />
+          </svg>
+        </div>
+        <div style={{ width: '56%', padding: '0.5em', background: '#fff', borderRadius: '0.9em', boxShadow: '0 0.4em 1.4em rgba(0,0,0,0.14)' }}>
+          <QrImage text={text} />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4em', fontSize: '0.78em', fontWeight: 600 }}>
+          {text.hint && <Phone colour={style.accent} />}
+          {text.hint}
+        </div>
+        <div style={{ background: style.accent, color: '#ffffff', width: '100%', padding: '0.5em', fontWeight: 800, fontSize: '1.35em' }}>
+          {text.footer}
+        </div>
+      </div>
+    );
+  }
+
+  if (style.layout === 'ticket') {
+    return (
+      <div style={tall}>
+        <div style={{ padding: '1.2em 1em 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5em' }}>
+          <Brand text={text} style={{ color: style.accent }} />
+          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.6), lineHeight: 1.1, textTransform: 'uppercase' }}>
+            {text.header}
+          </div>
+        </div>
+        <div style={{ width: '70%', padding: '0.6em', background: '#fff', borderRadius: '0.8em' }}>
+          <QrImage text={text} />
+        </div>
+        <div style={{ fontSize: '0.75em', fontWeight: 600, opacity: 0.9 }}>{text.hint}</div>
+        <div style={{ position: 'relative', width: '100%', borderTop: `0.18em dashed ${style.accent}`, padding: '0.7em 0 0.9em' }}>
+          <span style={notch('left')} />
+          <span style={notch('right')} />
+          <div style={{ fontSize: '0.65em', fontWeight: 700, letterSpacing: '0.35em', textTransform: 'uppercase' }}>
+            {text.table === 'Counter' ? 'Order at' : 'Table'}
+          </div>
+          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: '2.6em', lineHeight: 1.05, color: style.accent }}>
+            {text.table}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (style.layout === 'glow') {
+    return (
+      <div
+        style={{
+          ...tall,
+          padding: '1.2em 1em 1.1em',
+          backgroundImage: `radial-gradient(circle at 50% 52%, ${style.accent}59, transparent 58%), radial-gradient(circle at 100% 0%, ${style.accent}33, transparent 45%)`
+        }}
+      >
+        <Brand text={text} />
+        <div>
+          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.55), lineHeight: 1.12 }}>{text.header}</div>
+          <div style={{ width: '3em', height: '0.22em', borderRadius: '1em', background: style.accent, margin: '0.6em auto 0' }} />
+        </div>
+        <div
+          style={{
+            width: '70%',
+            padding: '0.6em',
+            background: '#fff',
+            borderRadius: '1.1em',
+            border: `0.22em solid ${style.accent}`,
+            boxShadow: `0 0 1.8em ${style.accent}99`
+          }}
+        >
+          <QrImage text={text} />
+        </div>
+        <div style={{ fontSize: '0.78em', opacity: 0.85 }}>{text.hint}</div>
+        {text.footer && (
+          <div style={{ border: `0.12em solid ${style.accent}`, borderRadius: '3em', padding: '0.35em 1.4em', fontWeight: 800, fontSize: '1.3em' }}>
+            {text.footer}
+          </div>
+        )}
       </div>
     );
   }
 
   return (
     <div style={outer}>
-      {style.band && (
+      {style.band && text.header && (
         <div
           style={{
             background: style.accent,
@@ -485,6 +773,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
           boxSizing: 'border-box'
         }}
       >
+        <Logo text={text} size={3.4} />
         <div style={{ fontSize: '0.8em', opacity: 0.7 }}>{text.store}</div>
         {!style.band && (
           <div style={{ fontWeight: 700, fontSize: '1.05em', color: style.accent }}>{text.header}</div>
