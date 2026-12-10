@@ -11,7 +11,16 @@ import { Switch } from '@/components/ui/switch';
 import { SectionCard, SectionEmpty } from '@/components/layout/section-page';
 import { Icons } from '@/components/icons';
 import { cn } from '@/lib/utils';
-import { BUTTON_LOOK, TablePagePreview, isDark } from './table-page-preview';
+import {
+  BUTTON_LOOK,
+  ButtonIcon,
+  ICON_STYLES,
+  TablePagePreview,
+  https,
+  isDark,
+  isWhatsApp,
+  type IconStyle
+} from './table-page-preview';
 
 /** The POS's table page settings (shared/restrovia-table-page.ts in restrovia-pos). */
 export type TablePage = {
@@ -24,8 +33,13 @@ export type TablePage = {
   logo: string;
   cover: string;
   buttons: string[];
+  /** Missing from a POS that predates icon choice. */
+  icons?: Partial<Record<string, IconStyle>>;
+  custom_icons?: Partial<Record<string, string>>;
   wifi: { ssid: string; password: string; security: 'WPA' | 'WEP' | 'nopass' };
   review_url: string;
+  /** Missing from a POS that predates the Location and WhatsApp buttons. */
+  whatsapp?: string;
   links: { label: string; url: string }[];
   social: { instagram: string; facebook: string; youtube: string; maps: string };
   fssai: string;
@@ -41,8 +55,13 @@ const BUTTONS: { id: string; label: string }[] = [
   { id: 'request_bill', label: 'Request bill' },
   { id: 'wifi', label: 'Wi-Fi' },
   { id: 'review', label: 'Review us on Google' },
-  { id: 'links', label: 'Your links' }
+  { id: 'links', label: 'Your links' },
+  { id: 'location', label: 'Location' },
+  { id: 'whatsapp', label: 'WhatsApp' }
 ];
+
+/** Added by the owner, so not part of a new page. A POS without them refuses the whole save. */
+const CONTACT = ['location', 'whatsapp'];
 
 const EMPTY: TablePage = {
   enabled: false,
@@ -53,9 +72,12 @@ const EMPTY: TablePage = {
   style: 'default',
   logo: '',
   cover: '',
-  buttons: BUTTONS.map((b) => b.id),
+  buttons: BUTTONS.map((b) => b.id).filter((id) => !CONTACT.includes(id)),
+  icons: {},
+  custom_icons: {},
   wifi: { ssid: '', password: '', security: 'WPA' },
   review_url: '',
+  whatsapp: '',
   links: [],
   social: { instagram: '', facebook: '', youtube: '', maps: '' },
   fssai: ''
@@ -269,6 +291,44 @@ export async function readImage(file: File, fit: ImageFit): Promise<string> {
   throw new Error('This image could not be made small enough. Try another photo.');
 }
 
+/** The POS's limit for a button icon. */
+const ICON = { side: 128, bytes: 20 * 1024 };
+
+/**
+ * Draws a picked image or SVG into a small square picture, so no SVG markup is ever stored or shown
+ * to guests. The shape is kept and the spare space is left transparent.
+ */
+async function readIcon(file: File): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'].includes(file.type)) {
+    throw new Error('Use an SVG, PNG, JPEG or WebP image.');
+  }
+  if (file.size > MAX_PICK) throw new Error('The image must be under 15 MB.');
+  const url = URL.createObjectURL(file);
+  try {
+    const picture = new Image();
+    picture.src = url;
+    await picture.decode().catch(() => {
+      throw new Error('The image could not be read.');
+    });
+    // An SVG with no size of its own fills the square.
+    const width = picture.naturalWidth || ICON.side;
+    const height = picture.naturalHeight || ICON.side;
+    for (let side = ICON.side; side >= 64; side -= 32) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = side;
+      const scale = side / Math.max(width, height);
+      const [w, h] = [width * scale, height * scale];
+      canvas.getContext('2d')!.drawImage(picture, (side - w) / 2, (side - h) / 2, w, h);
+      let data = canvas.toDataURL('image/webp', 0.9);
+      if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/png');
+      if (decodedBytes(data) <= ICON.bytes) return data;
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  throw new Error('This image could not be made small enough. Try a simpler one.');
+}
+
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className='space-y-1'>
@@ -334,10 +394,58 @@ export function TablePageEditor({
     }
     onSave(page, switchOn);
   };
+  const setIcon = (id: string, look: IconStyle) => setPage((p) => ({ ...p, icons: { ...p.icons, [id]: look } }));
+  const uploadIcon = async (id: string, file: File | undefined) => {
+    if (!file) return;
+    try {
+      const data = await readIcon(file);
+      setPage((p) => ({
+        ...p,
+        custom_icons: { ...p.custom_icons, [id]: data },
+        icons: { ...p.icons, [id]: 'custom' }
+      }));
+      toast.success('Icon ready. Save to publish it.', { id: 'button-icon' });
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+  const suggestIcons = () =>
+    set('icons', Object.fromEntries(BUTTONS.map((b) => [b.id, b.id === 'review' ? 'google' : 'solid'])));
+  const oldPos = !!stored && !('icons' in stored);
+  const noContact = !!stored && !('whatsapp' in stored);
+  const offered = BUTTONS.map((b) => b.id).filter((id) => !noContact || !CONTACT.includes(id));
   const ordered = [
-    ...page.buttons.filter((id) => BUTTONS.some((b) => b.id === id)),
-    ...BUTTONS.map((b) => b.id).filter((id) => !page.buttons.includes(id))
+    ...page.buttons.filter((id) => offered.includes(id)),
+    ...offered.filter((id) => !page.buttons.includes(id))
   ];
+  const contactField = (id: string) => {
+    if (!CONTACT.includes(id)) return null;
+    const location = id === 'location';
+    const value = location ? page.social.maps : (page.whatsapp ?? '');
+    const wrong = !!value && !(location ? https(value) : isWhatsApp(value));
+    return (
+      <div className='w-full space-y-1 pl-7'>
+        <Input
+          value={value}
+          inputMode={location ? 'url' : 'tel'}
+          aria-label={location ? 'Google Maps link' : 'WhatsApp number'}
+          aria-invalid={wrong}
+          placeholder={location ? 'https://maps.app.goo.gl/…' : '+91 98765 43210'}
+          onChange={(e) =>
+            location
+              ? set('social', { ...page.social, maps: e.target.value })
+              : set('whatsapp', e.target.value)
+          }
+        />
+        <p className={cn('text-xs', wrong ? 'text-destructive' : 'text-muted-foreground')}>
+          {location
+            ? 'In Google Maps, open your restaurant, tap Share and copy the link.'
+            : 'Start with the country code, for example +91.'}
+          {!value && ' Guests see the button once this is filled in.'}
+        </p>
+      </div>
+    );
+  };
   const move = (id: string, by: number) => {
     const list = page.buttons.filter((b) => b !== id);
     const at = Math.max(0, Math.min(list.length, page.buttons.indexOf(id) + by));
@@ -544,51 +652,98 @@ export function TablePageEditor({
           icon='gripVertical'
           tone='cyan'
           title='Buttons'
-          description='Switch on the buttons guests see and drag them into order. Whatever earns you the most goes at the top.'
+          description='Switch on the buttons guests see, drag them into order and pick an icon for each.'
         >
           <fieldset disabled={!canEdit} className='space-y-2'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <p className='text-muted-foreground text-xs'>
+                {oldPos ? 'Guests see your icon choices once the café’s POS has the latest Restrovia version.' : 'Not sure? Start with our suggestion.'}
+              </p>
+              <Button type='button' size='sm' variant='outline' onClick={suggestIcons}>
+                Use suggested icons
+              </Button>
+            </div>
             {ordered.map((id) => {
               const on = shown(id);
+              const top = CONTACT.includes(id);
+              const looks = top
+                ? ICON_STYLES.filter((s) => s.id !== 'plain').map((s) => (s.id === 'soft' ? { ...s, label: 'Simple' } : s))
+                : ICON_STYLES;
               const look = BUTTON_LOOK[id];
               const label = BUTTONS.find((b) => b.id === id)?.label;
               return (
                 <div
                   key={id}
-                  draggable={canEdit && on}
+                  draggable={canEdit && on && !top}
                   onDragStart={(e) => {
                     setDragging(id);
                     e.dataTransfer.effectAllowed = 'move';
                   }}
-                  onDragEnter={() => dragging && on && place(dragging, id)}
+                  onDragEnter={() => dragging && on && !top && place(dragging, id)}
                   onDragOver={(e) => dragging && e.preventDefault()}
                   onDragEnd={() => setDragging(null)}
                   className={cn(
-                    'bg-background flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all duration-150 ease-out',
-                    on ? 'cursor-grab active:cursor-grabbing' : 'opacity-60',
+                    'bg-background flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 transition-all duration-150 ease-out',
+                    !on ? 'opacity-60' : !top && 'cursor-grab active:cursor-grabbing',
                     dragging === id && 'scale-[0.98] border-cyan-500 shadow-md'
                   )}
                 >
-                  <Icons.gripVertical className={cn('size-4 shrink-0', on ? 'text-muted-foreground' : 'invisible')} />
-                  {look && (
-                    <span
-                      className='flex size-8 shrink-0 items-center justify-center rounded-full'
-                      style={{ background: `${look.colour}29`, color: look.colour }}
-                    >
-                      <look.Icon className='size-4' />
-                    </span>
-                  )}
+                  <Icons.gripVertical className={cn('size-4 shrink-0', on && !top ? 'text-muted-foreground' : 'invisible')} />
+                  {look && <ButtonIcon kind={id} look={page.icons?.[id]} src={page.custom_icons?.[id]} className='size-8' />}
                   <span className='flex-1 text-sm font-medium'>{label}</span>
-                  <Button type='button' size='icon' variant='ghost' className='size-7' disabled={!on} onClick={() => move(id, -1)} aria-label={`Move ${label} up`}>
-                    <Icons.chevronUp />
-                  </Button>
-                  <Button type='button' size='icon' variant='ghost' className='size-7' disabled={!on} onClick={() => move(id, 1)} aria-label={`Move ${label} down`}>
-                    <Icons.chevronDown />
-                  </Button>
+                  {top ? (
+                    <span className='text-muted-foreground text-xs'>Top of page</span>
+                  ) : (
+                    <>
+                      <Button type='button' size='icon' variant='ghost' className='size-7' disabled={!on} onClick={() => move(id, -1)} aria-label={`Move ${label} up`}>
+                        <Icons.chevronUp />
+                      </Button>
+                      <Button type='button' size='icon' variant='ghost' className='size-7' disabled={!on} onClick={() => move(id, 1)} aria-label={`Move ${label} down`}>
+                        <Icons.chevronDown />
+                      </Button>
+                    </>
+                  )}
                   <Switch checked={on} aria-label={`Show ${label}`} onCheckedChange={(checked) => toggle(id, checked)} />
+                  {on && contactField(id)}
+                  {on && look && (
+                    <div className='flex w-full flex-wrap gap-1.5 pl-7' role='group' aria-label={`Icon for ${label}`}>
+                      {[
+                        ...(id === 'review' ? [{ id: 'google' as const, label: 'Google' }] : []),
+                        ...looks,
+                        ...(page.custom_icons?.[id] ? [{ id: 'custom' as const, label: 'Yours' }] : [])
+                      ].map((choice) => (
+                        <button
+                          key={choice.id}
+                          type='button'
+                          aria-pressed={(page.icons?.[id] ?? 'soft') === choice.id}
+                          onClick={() => setIcon(id, choice.id)}
+                          className='aria-pressed:bg-muted flex items-center gap-1.5 rounded-lg border py-1 pr-2.5 pl-1 text-xs aria-pressed:border-cyan-500'
+                        >
+                          <ButtonIcon kind={id} look={choice.id} src={page.custom_icons?.[id]} className='size-7' />
+                          {choice.label}
+                        </button>
+                      ))}
+                      <label className='focus-within:ring-ring flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed px-2.5 py-1 text-xs focus-within:ring-2'>
+                        <Icons.upload className='size-4' />
+                        {page.custom_icons?.[id] ? 'Replace yours' : 'Upload yours'}
+                        <input
+                          type='file'
+                          accept='image/svg+xml,image/png,image/jpeg,image/webp'
+                          aria-label={`Upload an icon for ${label}`}
+                          className='sr-only'
+                          onChange={(e) => {
+                            void uploadIcon(id, e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
               );
             })}
             <p className='text-muted-foreground text-xs'>
+              {noContact && 'Update the café’s POS to add Location and WhatsApp buttons. '}
               Call waiter and Request bill show only on table codes. Switching either one on here also switches it on
               under Ordering.
             </p>

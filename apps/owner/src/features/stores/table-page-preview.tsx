@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   IconBell,
+  IconBrandWhatsapp,
   IconChevronRight,
   IconLink,
+  IconMapPin,
   IconReceipt,
   IconStar,
   IconToolsKitchen2,
@@ -21,8 +23,100 @@ export const BUTTON_LOOK: Record<string, { Icon: typeof IconBell; colour: string
   request_bill: { Icon: IconReceipt, colour: '#10b981' },
   wifi: { Icon: IconWifi, colour: '#8b5cf6' },
   review: { Icon: IconStar, colour: '#f59e0b' },
-  links: { Icon: IconLink, colour: '#ec4899' }
+  links: { Icon: IconLink, colour: '#ec4899' },
+  location: { Icon: IconMapPin, colour: '#ef4444' },
+  whatsapp: { Icon: IconBrandWhatsapp, colour: '#25d366' }
 };
+
+export type IconStyle = 'soft' | 'solid' | 'plain' | 'emoji' | 'google' | 'custom';
+
+export const ICON_STYLES: { id: IconStyle; label: string }[] = [
+  { id: 'soft', label: 'Soft' },
+  { id: 'solid', label: 'Colourful' },
+  { id: 'plain', label: 'Simple' },
+  { id: 'emoji', label: 'Emoji' }
+];
+
+const EMOJI: Record<string, string> = { order: '🍽️', call_waiter: '🛎️', request_bill: '🧾', wifi: '📶', review: '⭐', links: '🔗', location: '📍', whatsapp: '💬' };
+
+const GoogleG = () => (
+  <svg viewBox='0 0 48 48' className='size-[55%]' aria-hidden>
+    <path fill='#4285F4' d='M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.8-2 5.1-4.4 6.6v5.5h7.1c4.2-3.8 6.6-9.5 6.6-16.1z' />
+    <path fill='#34A853' d='M24 46c5.9 0 10.9-2 14.6-5.3l-7.1-5.5c-2 1.3-4.5 2.1-7.5 2.1-5.7 0-10.6-3.9-12.3-9.1H4.3v5.7C8 41.1 15.4 46 24 46z' />
+    <path fill='#FBBC05' d='M11.7 28.2c-.4-1.3-.7-2.7-.7-4.2s.3-2.9.7-4.2v-5.7H4.3C2.8 17.1 2 20.4 2 24s.8 6.9 2.3 9.9z' />
+    <path fill='#EA4335' d='M24 10.7c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.2 29.9 2 24 2 15.4 2 8 6.9 4.3 14.1l7.4 5.7c1.7-5.2 6.6-9.1 12.3-9.1z' />
+  </svg>
+);
+
+/** A button's icon as gateway/site/order.css draws it. `size` sets the circle or tile. */
+export function ButtonIcon({
+  kind,
+  look = 'soft',
+  src,
+  className
+}: {
+  kind: string;
+  look?: IconStyle;
+  /** The owner's own image, for the `custom` look. */
+  src?: string;
+  className: string;
+}) {
+  const { Icon, colour } = BUTTON_LOOK[kind];
+  const base = cn('flex shrink-0 items-center justify-center rounded-full', className);
+  if (look === 'custom' && src)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt='' className={cn('shrink-0 rounded-[27%] object-contain', className)} />;
+  if (look === 'emoji')
+    return (
+      <span className={cn(base, 'text-[1.5em] leading-none')} aria-hidden>
+        {EMOJI[kind]}
+      </span>
+    );
+  if (look === 'google' && kind === 'review')
+    return (
+      <span className={cn(base, 'border border-black/10 bg-white')}>
+        <GoogleG />
+      </span>
+    );
+  if (look === 'solid')
+    return (
+      <span
+        className={cn(base, 'rounded-[30%] text-white')}
+        style={{ background: `linear-gradient(135deg, ${colour}, color-mix(in srgb, ${colour} 65%, #000))` }}
+      >
+        <Icon className='size-[45%]' stroke={2} />
+      </span>
+    );
+  if (look === 'plain')
+    return (
+      <span className={base}>
+        <Icon className='size-[55%]' stroke={1.7} />
+      </span>
+    );
+  return (
+    <span className={base} style={{ background: `${colour}29`, color: colour }}>
+      <Icon className='size-[45%]' stroke={2} />
+    </span>
+  );
+}
+
+/** A round button at the top of the page; only the colourful style keeps its own background. */
+function RoundIcon({ kind, look, src }: { kind: string; look?: IconStyle; src?: string }) {
+  if (look === 'solid') return <ButtonIcon kind={kind} look='solid' className='size-[38px] !rounded-full' />;
+  const { Icon } = BUTTON_LOOK[kind];
+  return (
+    <span className='flex size-[38px] shrink-0 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur'>
+      {look === 'custom' && src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt='' className='size-6 object-contain' />
+      ) : look === 'emoji' ? (
+        <span className='text-xl leading-none'>{EMOJI[kind]}</span>
+      ) : (
+        <Icon className='size-5' stroke={2} />
+      )}
+    </span>
+  );
+}
 
 const SOCIAL: Record<keyof TablePage['social'], string> = {
   instagram: 'Instagram',
@@ -31,7 +125,10 @@ const SOCIAL: Record<keyof TablePage['social'], string> = {
   maps: 'Directions'
 };
 
-const https = (url: string) => /^https:\/\/\S+$/i.test(url.trim());
+export const https = (url: string) => /^https:\/\/\S+$/i.test(url.trim());
+
+/** What the POS accepts for the WhatsApp button: a country code, then the number. */
+export const isWhatsApp = (value: string) => /^\+[1-9]\d{7,14}$/.test(value.replace(/[\s().-]/g, ''));
 
 /** Light page colours get dark text and light buttons; dark ones the other way round. */
 export function isDark(colour: string) {
@@ -110,8 +207,14 @@ export function TablePagePreview({
         if (link.label && https(link.url)) buttons.push({ kind, label: link.label });
     }
   }
-  const social = (Object.keys(SOCIAL) as (keyof TablePage['social'])[]).filter((n) =>
-    https(page.social[n])
+  // Round buttons at the top of the page, not cards.
+  const contact = page.buttons.filter(
+    (kind) =>
+      (kind === 'location' && https(page.social.maps)) ||
+      (kind === 'whatsapp' && isWhatsApp(page.whatsapp ?? ''))
+  );
+  const social = (Object.keys(SOCIAL) as (keyof TablePage['social'])[]).filter(
+    (n) => https(page.social[n]) && !(n === 'maps' && page.buttons.includes('location'))
   );
   const { screen } = FRAME;
 
@@ -146,7 +249,15 @@ export function TablePagePreview({
               </p>
             </div>
           ) : (
-            <div className='pb-6'>
+            <div className='relative pb-6'>
+              <div className='absolute top-3 right-3 z-10 flex items-center gap-2'>
+                {contact.map((kind) => (
+                  <RoundIcon key={kind} kind={kind} look={page.icons?.[kind]} src={page.custom_icons?.[kind]} />
+                ))}
+                <span className='rounded-full bg-black/40 px-3 py-1.5 text-[13px] font-medium text-white backdrop-blur'>
+                  English
+                </span>
+              </div>
               {page.cover && (
                 <div
                   className='h-[200px] w-full bg-cover bg-center'
@@ -195,7 +306,6 @@ export function TablePagePreview({
                 </div>
                 <div className='mt-3 grid gap-3'>
                   {buttons.map((button, index) => {
-                    const look = BUTTON_LOOK[button.kind];
                     return (
                       <div
                         key={`${button.label}-${index}`}
@@ -206,12 +316,7 @@ export function TablePagePreview({
                           borderColor: darkCards ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'
                         }}
                       >
-                        <span
-                          className='flex size-11 shrink-0 items-center justify-center rounded-full'
-                          style={{ background: `${look.colour}29`, color: look.colour }}
-                        >
-                          <look.Icon className='size-5' stroke={2} />
-                        </span>
+                        <ButtonIcon kind={button.kind} look={page.icons?.[button.kind]} src={page.custom_icons?.[button.kind]} className='size-11' />
                         <span
                           className='min-w-0 flex-1 text-[15px] leading-snug font-semibold'
                           style={letters.label}
@@ -253,8 +358,12 @@ export function TablePagePreview({
                     FSSAI Lic. No. {page.fssai}
                   </p>
                 )}
-                <p
-                  className='flex items-center justify-center gap-1.5 pt-6 text-[17px] font-bold tracking-tight'
+                <a
+                  href='https://restrovia.in'
+                  target='_blank'
+                  rel='noopener'
+                  aria-label='Restrovia'
+                  className='mx-auto flex w-max items-center gap-1.5 pt-6 text-[17px] font-bold tracking-tight'
                   style={{ color: muted }}
                 >
                   <svg viewBox='0 0 64 64' className='size-[22px]' aria-hidden>
@@ -269,7 +378,7 @@ export function TablePagePreview({
                     <circle cx={50} cy={14} r={4.7} fill='#f59e0b' />
                   </svg>
                   restrovia
-                </p>
+                </a>
               </div>
             </div>
           )}
