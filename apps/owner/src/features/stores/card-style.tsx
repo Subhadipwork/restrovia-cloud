@@ -1,8 +1,11 @@
 'use client';
 
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { Children, cloneElement, useCallback, useMemo, useSyncExternalStore, type ReactElement } from 'react';
 
 export type CardLayout = 'stack' | 'steps' | 'poster' | 'menu' | 'label' | 'arch' | 'wave' | 'ticket' | 'glow';
+
+export type CardFont = 'bold' | 'clean' | 'serif' | 'rounded' | 'mono';
+export type CardPattern = 'none' | 'dots' | 'grid' | 'stripes' | 'checks';
 
 export type CardStyle = {
   template: string;
@@ -14,9 +17,56 @@ export type CardStyle = {
   radius: number;
   band: boolean;
   panel: boolean;
+  font: CardFont;
+  pattern: CardPattern;
 };
 
-type Template = { id: string; name: string; hint: string; style: Omit<CardStyle, 'template'> };
+type Template = {
+  id: string;
+  name: string;
+  hint: string;
+  style: Omit<CardStyle, 'template' | 'font' | 'pattern'> & Partial<Pick<CardStyle, 'font' | 'pattern'>>;
+};
+
+export const LAYOUT_LABELS: Record<CardLayout, string> = {
+  steps: 'Steps',
+  poster: 'Poster',
+  menu: 'Bold menu',
+  label: 'Labels',
+  arch: 'Arch',
+  wave: 'Wave',
+  ticket: 'Ticket',
+  glow: 'Glow',
+  stack: 'Simple'
+};
+
+export const FONT_LABELS: Record<CardFont, string> = {
+  bold: 'Bold',
+  clean: 'Clean',
+  serif: 'Elegant serif',
+  rounded: 'Friendly',
+  mono: 'Typewriter'
+};
+
+export const PATTERN_LABELS: Record<CardPattern, string> = {
+  none: 'None',
+  dots: 'Dots',
+  grid: 'Grid',
+  stripes: 'Stripes',
+  checks: 'Checks'
+};
+
+/** Colour sets for "Make your own": card, text and highlight. */
+export const PALETTES: { name: string; bg: string; ink: string; accent: string }[] = [
+  { name: 'Espresso', bg: '#3b2418', ink: '#fdf3e7', accent: '#e9a23b' },
+  { name: 'Mint', bg: '#e6f4ee', ink: '#0f3d2e', accent: '#10b981' },
+  { name: 'Berry', bg: '#4a1036', ink: '#ffffff', accent: '#f472b6' },
+  { name: 'Navy', bg: '#0f1f3d', ink: '#ffffff', accent: '#38bdf8' },
+  { name: 'Paper', bg: '#faf7f2', ink: '#1c1917', accent: '#b45309' },
+  { name: 'Lime', bg: '#1a2e05', ink: '#f7fee7', accent: '#a3e635' },
+  { name: 'Peach', bg: '#ffe4d6', ink: '#5b1d0b', accent: '#f97316' },
+  { name: 'Charcoal', bg: '#18181b', ink: '#fafafa', accent: '#f43f5e' }
+];
 
 /** Cards recreated from popular restaurant QR table-tent designs. */
 export const CARD_TEMPLATES: Template[] = [
@@ -91,6 +141,36 @@ export const CARD_TEMPLATES: Template[] = [
     name: 'Night glow',
     hint: 'Dark with a soft glow',
     style: { layout: 'glow', bg: '#0b1020', ink: '#ffffff', accent: '#22d3ee', frame: 'none', radius: 22, band: false, panel: true }
+  },
+  {
+    id: 'chalk',
+    name: 'Chalkboard',
+    hint: 'Dark green, hand-drawn feel',
+    style: { layout: 'steps', bg: '#243b2f', ink: '#f5f5f0', accent: '#fde68a', frame: 'none', radius: 14, band: false, panel: true, font: 'rounded', pattern: 'grid' }
+  },
+  {
+    id: 'bakery',
+    name: 'Bakery',
+    hint: 'Pink, friendly and soft',
+    style: { layout: 'arch', bg: '#fde2e7', ink: '#5b1a2c', accent: '#e11d74', frame: 'none', radius: 26, band: false, panel: true, font: 'rounded', pattern: 'dots' }
+  },
+  {
+    id: 'bistro',
+    name: 'Bistro',
+    hint: 'Red checks, classic diner',
+    style: { layout: 'ticket', bg: '#b91c1c', ink: '#ffffff', accent: '#fef3c7', frame: 'none', radius: 12, band: false, panel: true, font: 'serif', pattern: 'checks' }
+  },
+  {
+    id: 'minimal',
+    name: 'Minimal',
+    hint: 'White, typewriter text',
+    style: { layout: 'label', bg: '#ffffff', ink: '#111111', accent: '#111111', frame: 'thin', radius: 6, band: false, panel: false, font: 'mono', pattern: 'none' }
+  },
+  {
+    id: 'coastal',
+    name: 'Coastal',
+    hint: 'Blue wave with stripes',
+    style: { layout: 'wave', bg: '#f0f9ff', ink: '#0c4a6e', accent: '#0284c7', frame: 'none', radius: 20, band: false, panel: true, font: 'clean', pattern: 'stripes' }
   }
 ];
 
@@ -98,12 +178,14 @@ export const CUSTOM_ID = 'custom';
 
 export function templateStyle(id: string): CardStyle {
   const found = CARD_TEMPLATES.find((t) => t.id === id) ?? CARD_TEMPLATES[0];
-  return { template: found.id, ...found.style };
+  return { template: found.id, font: 'bold', pattern: 'none', ...found.style };
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const FRAMES = ['none', 'thin', 'dashed', 'solid'] as const;
 const LAYOUTS = ['stack', 'steps', 'poster', 'menu', 'label', 'arch', 'wave', 'ticket', 'glow'] as const;
+const FONTS = Object.keys(FONT_LABELS) as CardFont[];
+const PATTERNS = Object.keys(PATTERN_LABELS) as CardPattern[];
 
 function clean(value: unknown): CardStyle {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<CardStyle>;
@@ -121,7 +203,9 @@ function clean(value: unknown): CardStyle {
     frame: FRAMES.includes(v.frame as (typeof FRAMES)[number]) ? v.frame! : base.frame,
     radius: typeof v.radius === 'number' ? Math.min(32, Math.max(0, v.radius)) : base.radius,
     band: typeof v.band === 'boolean' ? v.band : base.band,
-    panel: typeof v.panel === 'boolean' ? v.panel : base.panel
+    panel: typeof v.panel === 'boolean' ? v.panel : base.panel,
+    font: FONTS.includes(v.font as CardFont) ? v.font! : base.font,
+    pattern: PATTERNS.includes(v.pattern as CardPattern) ? v.pattern! : base.pattern
   };
 }
 
@@ -205,10 +289,14 @@ const FRAME_CSS: Record<CardStyle['frame'], (c: CardStyle) => string> = {
 };
 
 /** The owner's own wording. A missing field keeps the suggested text; '' leaves that line off. */
-export type CardWords = { store?: string; header?: string; hint?: string; footer?: string; steps?: string[] };
+export type CardWords = { store?: string; header?: string; hint?: string; footer?: string; label?: string; steps?: string[] };
 
 export const HEADLINES = ['Scan to order', 'Scan for our menu', 'Order from your table', 'Scan. Order. Enjoy.', 'स्कैन करें, ऑर्डर करें'];
 export const HINT = 'Scan with your phone camera';
+export const TABLE_LABEL = 'Table';
+
+/** Layouts that print a "Table" word above the table's name. */
+export const LABEL_LAYOUTS: CardLayout[] = ['poster', 'ticket'];
 
 /** Which lines each layout draws, so the editor only offers text that shows. */
 export const HINT_LAYOUTS: CardLayout[] = ['steps', 'poster', 'arch', 'wave', 'ticket', 'glow'];
@@ -225,6 +313,7 @@ export function useCardWords(storeId: string) {
         header: line(v.header),
         hint: line(v.hint),
         footer: line(v.footer),
+        label: line(v.label),
         steps: Array.isArray(v.steps) ? STEPS.map((step, i) => line(v.steps && (v.steps as unknown[])[i]) ?? step) : undefined
       };
     } catch {
@@ -242,6 +331,8 @@ export type CardText = {
   /** The table's name on its own, e.g. "T4" or "Counter". */
   table: string;
   footer: string;
+  /** The word above the table's name, e.g. "Table". */
+  label: string;
   qr: string | null;
   alt: string;
   logo: string;
@@ -249,8 +340,42 @@ export type CardText = {
   logoInQr: boolean;
 };
 
-const DISPLAY = "'Arial Black','Helvetica Neue',Arial,sans-serif";
 const SANS = 'system-ui, sans-serif';
+const SHADE =
+  'radial-gradient(circle at 15% 0%, rgba(255,255,255,0.18), transparent 55%), radial-gradient(circle at 100% 100%, rgba(0,0,0,0.18), transparent 55%)';
+/** Width ÷ height of the tall card layouts. */
+const TALL = 0.6;
+
+const FONT_FACES: Record<CardFont, { head: string; body: string; weight: number }> = {
+  bold: { head: "'Arial Black','Helvetica Neue',Arial,sans-serif", body: SANS, weight: 900 },
+  clean: { head: "'Helvetica Neue',Helvetica,Arial,sans-serif", body: SANS, weight: 800 },
+  serif: { head: "Georgia,'Times New Roman',serif", body: "Georgia,'Times New Roman',serif", weight: 700 },
+  rounded: { head: "'Trebuchet MS','Arial Rounded MT Bold',Verdana,sans-serif", body: "'Trebuchet MS',Verdana,sans-serif", weight: 800 },
+  mono: { head: "ui-monospace,Menlo,Consolas,'Courier New',monospace", body: "ui-monospace,Menlo,Consolas,monospace", weight: 800 }
+};
+
+/** A faint repeat pattern in the text colour, drawn behind everything on the card. */
+function patternLayer(style: CardStyle): React.CSSProperties | null {
+  const ink = `${style.ink}1f`;
+  switch (style.pattern) {
+    case 'dots':
+      return { backgroundImage: `radial-gradient(${ink} 0.09em, transparent 0.11em)`, backgroundSize: '0.9em 0.9em' };
+    case 'grid':
+      return {
+        backgroundImage: `linear-gradient(${ink} 0.05em, transparent 0.05em), linear-gradient(90deg, ${ink} 0.05em, transparent 0.05em)`,
+        backgroundSize: '1.2em 1.2em'
+      };
+    case 'stripes':
+      return { backgroundImage: `repeating-linear-gradient(45deg, ${ink} 0 0.25em, transparent 0.25em 1em)` };
+    case 'checks':
+      return {
+        backgroundImage: `conic-gradient(${ink} 25%, transparent 0 50%, ${ink} 0 75%, transparent 0)`,
+        backgroundSize: '1.6em 1.6em'
+      };
+    default:
+      return null;
+  }
+}
 
 /** Shrinks a long headline so the card's fixed height still holds everything. */
 const fit = (text: string, em: number) => `${em * Math.min(1, Math.max(0.55, Math.sqrt(17 / Math.max(1, text.length))))}em`;
@@ -402,8 +527,61 @@ const notch = (side: 'left' | 'right'): React.CSSProperties => ({
   background: '#ffffff'
 });
 
-/** One card. Sizes are in em, so the caller sets the font size to scale it (preview or print). */
-export function CardView({ style, text }: { style: CardStyle; text: CardText }) {
+/**
+ * One card. Sizes are in em, so the caller sets the font size to scale it (preview or print):
+ * a card is 16em wide. `aspect` (width ÷ height) stretches it to fill a paper size.
+ */
+export function CardView({
+  style,
+  text,
+  aspect,
+  bare = false
+}: {
+  style: CardStyle;
+  text: CardText;
+  aspect?: number;
+  /** Leave off the soft shading, when an outer frame draws it across the whole page. */
+  bare?: boolean;
+}) {
+  if (aspect && style.layout !== 'stack' && aspect > TALL + 0.02) {
+    // Tall cards are drawn for TALL; on wider paper the card sits centred on its own colour.
+    const f = TALL / aspect;
+    const pattern = patternLayer(style);
+    return (
+      <div
+        style={{
+          width: '100%',
+          aspectRatio: String(aspect),
+          backgroundColor: style.bg,
+          border: FRAME_CSS[style.frame](style),
+          borderRadius: `${style.radius / 16}em`,
+          overflow: 'hidden',
+          display: 'flex',
+          justifyContent: 'center',
+          boxSizing: 'border-box',
+          backgroundImage: [pattern?.backgroundImage, SHADE].filter(Boolean).join(', '),
+          backgroundSize: pattern?.backgroundSize ? `${pattern.backgroundSize}, auto, auto` : undefined
+        }}
+      >
+        <div style={{ width: `${f * 100}%`, fontSize: `${f}em` }}>
+          <CardView bare style={{ ...style, bg: 'transparent', frame: 'none', radius: 0, pattern: 'none' }} text={text} />
+        </div>
+      </div>
+    );
+  }
+  const card = cardLayout(style, text, aspect, bare) as ReactElement<{ style: React.CSSProperties; children?: React.ReactNode }>;
+  const pattern = patternLayer(style);
+  if (!pattern) return card;
+  return cloneElement(
+    card,
+    { style: { ...card.props.style, position: 'relative', isolation: 'isolate' } },
+    <div key='pattern' aria-hidden style={{ position: 'absolute', inset: 0, zIndex: -1, pointerEvents: 'none', ...pattern }} />,
+    ...Children.toArray(card.props.children)
+  );
+}
+
+function cardLayout(style: CardStyle, text: CardText, aspect?: number, bare = false) {
+  const face = FONT_FACES[style.font];
   const outer: React.CSSProperties = {
     backgroundColor: style.bg,
     color: style.ink,
@@ -414,16 +592,15 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    fontFamily: SANS,
+    fontFamily: face.body,
     width: '100%',
     boxSizing: 'border-box'
   };
   const tall: React.CSSProperties = {
     ...outer,
-    aspectRatio: '0.6',
+    aspectRatio: String(aspect ?? TALL),
     justifyContent: 'space-between',
-    backgroundImage:
-      'radial-gradient(circle at 15% 0%, rgba(255,255,255,0.18), transparent 55%), radial-gradient(circle at 100% 100%, rgba(0,0,0,0.18), transparent 55%)'
+    backgroundImage: bare ? 'none' : SHADE
   };
   const [first, rest] = split(text.header);
 
@@ -432,10 +609,10 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
       <div style={tall}>
         <div style={{ padding: '1.1em 1em 0', width: '100%', boxSizing: 'border-box' }}>
           <Brand text={text} />
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.35), lineHeight: 1.1, marginTop: '0.5em' }}>
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 1.35), lineHeight: 1.1, marginTop: '0.5em' }}>
             {text.header}
           </div>
-          <div style={{ color: style.accent, fontFamily: DISPLAY, fontWeight: 900, fontSize: '1.9em', lineHeight: 1.1, marginTop: '0.15em' }}>
+          <div style={{ color: style.accent, fontFamily: face.head, fontWeight: face.weight, fontSize: '1.9em', lineHeight: 1.1, marginTop: '0.15em' }}>
             {text.table}
           </div>
         </div>
@@ -507,10 +684,10 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
       <div style={tall}>
         <div style={{ padding: '1em 1em 0', width: '100%', boxSizing: 'border-box' }}>
           <Brand text={text} style={{ fontSize: '0.75em', color: style.accent }} />
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 3), lineHeight: 1, textTransform: 'uppercase', marginTop: '0.2em' }}>
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 3), lineHeight: 1, textTransform: 'uppercase', marginTop: '0.2em' }}>
             {first}
           </div>
-          <div style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontWeight: 700, fontSize: fit(text.header, 1.9), lineHeight: 1, color: style.accent }}>
+          <div style={{ fontFamily: style.font === 'bold' ? 'Georgia, serif' : face.head, fontStyle: 'italic', fontWeight: 700, fontSize: fit(text.header, 1.9), lineHeight: 1, color: style.accent }}>
             {rest}
           </div>
         </div>
@@ -531,8 +708,8 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
               alignItems: 'flex-start'
             }}
           >
-            <div style={{ fontSize: '0.7em', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>Table</div>
-            <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: '1.9em', lineHeight: 1 }}>{text.table}</div>
+            <div style={{ fontSize: '0.7em', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>{text.label}</div>
+            <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: '1.9em', lineHeight: 1 }}>{text.table}</div>
           </div>
         </div>
         <div style={{ background: 'rgba(0,0,0,0.35)', width: '100%', padding: '0.6em', fontSize: '0.78em', fontWeight: 600 }}>
@@ -546,7 +723,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
     return (
       <div style={{ ...tall, padding: '1.2em 0.8em 1em' }}>
         <Logo text={text} size={3} round />
-        <div style={{ fontFamily: DISPLAY, fontWeight: 900, textTransform: 'uppercase', lineHeight: 1 }}>
+        <div style={{ fontFamily: face.head, fontWeight: face.weight, textTransform: 'uppercase', lineHeight: 1 }}>
           <div style={{ fontSize: fit(text.header, 1.7) }}>{first}</div>
           <div style={{ fontSize: fit(text.header, 2.5), color: style.accent }}>{rest}</div>
         </div>
@@ -616,7 +793,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
   }
 
   if (style.layout === 'arch') {
-    const serif = "Georgia, 'Times New Roman', serif";
+    const serif = style.font === 'bold' ? "Georgia, 'Times New Roman', serif" : face.head;
     return (
       <div style={{ ...tall, backgroundImage: 'none', padding: '0.7em' }}>
         <div
@@ -663,7 +840,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
           <div style={{ background: style.accent, padding: '1.2em 1em 0.4em', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5em' }}>
             <Logo text={text} size={3.4} round />
             <div style={{ fontSize: '0.75em', fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase' }}>{text.store}</div>
-            <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.55), lineHeight: 1.1 }}>{text.header}</div>
+            <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 1.55), lineHeight: 1.1 }}>{text.header}</div>
           </div>
           <svg viewBox='0 0 100 14' preserveAspectRatio='none' style={{ display: 'block', width: '100%', height: '2em', marginTop: '-1px' }} aria-hidden>
             <path d='M0 0h100v6C78 18 56-2 34 6 20 11 8 11 0 8z' fill={style.accent} />
@@ -688,7 +865,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
       <div style={tall}>
         <div style={{ padding: '1.2em 1em 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5em' }}>
           <Brand text={text} style={{ color: style.accent }} />
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.6), lineHeight: 1.1, textTransform: 'uppercase' }}>
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 1.6), lineHeight: 1.1, textTransform: 'uppercase' }}>
             {text.header}
           </div>
         </div>
@@ -700,9 +877,9 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
           <span style={notch('left')} />
           <span style={notch('right')} />
           <div style={{ fontSize: '0.65em', fontWeight: 700, letterSpacing: '0.35em', textTransform: 'uppercase' }}>
-            {text.table === 'Counter' ? 'Order at' : 'Table'}
+            {text.table === 'Counter' ? 'Order at' : text.label}
           </div>
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: '2.6em', lineHeight: 1.05, color: style.accent }}>
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: '2.6em', lineHeight: 1.05, color: style.accent }}>
             {text.table}
           </div>
         </div>
@@ -721,7 +898,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
       >
         <Brand text={text} />
         <div>
-          <div style={{ fontFamily: DISPLAY, fontWeight: 900, fontSize: fit(text.header, 1.55), lineHeight: 1.12 }}>{text.header}</div>
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 1.55), lineHeight: 1.12 }}>{text.header}</div>
           <div style={{ width: '3em', height: '0.22em', borderRadius: '1em', background: style.accent, margin: '0.6em auto 0' }} />
         </div>
         <div
@@ -747,7 +924,7 @@ export function CardView({ style, text }: { style: CardStyle; text: CardText }) 
   }
 
   return (
-    <div style={outer}>
+    <div style={aspect ? { ...outer, aspectRatio: String(aspect), justifyContent: 'center' } : outer}>
       {style.band && text.header && (
         <div
           style={{
