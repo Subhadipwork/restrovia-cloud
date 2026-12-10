@@ -25,6 +25,7 @@ import {
   type MenuAddonGroup,
   type MenuItem
 } from './api';
+import { categoryTree, indentedName } from './menu-tree';
 
 // ── Add-on groups ──────────────────────────────────────────────────────────
 
@@ -505,9 +506,9 @@ export function BulkDialog({
               aria-label='Category'
             >
               <NativeSelectOption value=''>No category</NativeSelectOption>
-              {menu.categories.map((c) => (
-                <NativeSelectOption key={c.id} value={c.id}>
-                  {c.name}
+              {categoryTree(menu.categories).map((node) => (
+                <NativeSelectOption key={node.category.id} value={node.category.id}>
+                  {indentedName(node)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

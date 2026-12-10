@@ -22,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { errorMessage } from '@/lib/api-client';
 import { formatMoney } from '@/lib/display';
+import { categoryAndChildren, categoryTree, indentedName } from './menu-tree';
 import {
   useChannelMenu,
   useChannelMenuActions,
@@ -243,12 +244,19 @@ export function ChannelMenuScreen({ storeId, menuId }: { storeId: string; menuId
   const groups = useMemo(() => {
     if (!data) return [];
     const q = search.trim().toLowerCase();
+    const inFilter = category ? categoryAndChildren(data.categories, category) : null;
     const items = data.items.filter(
-      (i) => (!category || i.category_id === category) && (!q || i.name.toLowerCase().includes(q))
+      (i) =>
+        (!inFilter || (i.category_id !== null && inFilter.has(i.category_id))) &&
+        (!q || i.name.toLowerCase().includes(q))
     );
     const known = new Set(data.categories.map((c) => c.id));
-    const out = data.categories
-      .map((c) => ({ id: c.id, name: c.name, items: items.filter((i) => i.category_id === c.id) }))
+    const out = categoryTree(data.categories)
+      .map(({ category: c, parent }) => ({
+        id: c.id,
+        name: parent ? `${parent.name} › ${c.name}` : c.name,
+        items: items.filter((i) => i.category_id === c.id)
+      }))
       .filter((g) => g.items.length > 0);
     const loose = items.filter((i) => !i.category_id || !known.has(i.category_id));
     if (loose.length > 0) out.push({ id: 'none', name: 'Other', items: loose });
@@ -343,9 +351,9 @@ export function ChannelMenuScreen({ storeId, menuId }: { storeId: string; menuId
               aria-label='Category'
             >
               <NativeSelectOption value=''>All categories</NativeSelectOption>
-              {data.categories.map((c) => (
-                <NativeSelectOption key={c.id} value={c.id}>
-                  {c.name}
+              {categoryTree(data.categories).map((node) => (
+                <NativeSelectOption key={node.category.id} value={node.category.id}>
+                  {indentedName(node)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>

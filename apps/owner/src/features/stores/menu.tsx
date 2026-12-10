@@ -15,7 +15,20 @@ import { cn } from '@/lib/utils';
 import { useMenu, useSetAvailability, useStores, type Menu, type MenuItem } from './api';
 import { CategoryDialog, ChangesPanel, ItemDialog } from './menu-edit';
 import { scheduleSummary } from './menu-schedule';
+import { categoryAndChildren, categoryTree, indentedName } from './menu-tree';
 import { AddonGroupsCard, BulkDialog, ImportExport } from './menu-tools';
+
+type MenuSection = {
+  id: string;
+  rows: {
+    id: string;
+    name: string;
+    depth: number;
+    active: boolean;
+    hasChildren: boolean;
+    items: MenuItem[];
+  }[];
+};
 
 function SyncNote({ menu }: { menu: Menu }) {
   if (!menu.has_menu) {
@@ -143,24 +156,50 @@ export function MenuScreen({ storeId }: { storeId: string }) {
   const [bulkOpen, setBulkOpen] = useState(false);
   const isOwner = stores?.find((s) => s.id === storeId)?.role === 'owner';
 
-  const groups = useMemo(() => {
+  const sections = useMemo(() => {
     if (!menu) return [];
     const q = search.trim().toLowerCase();
+    const inFilter = category ? categoryAndChildren(menu.categories, category) : null;
     const items = menu.items.filter(
-      (i) => (!category || i.category_id === category) && (!q || i.name.toLowerCase().includes(q))
+      (i) =>
+        (!inFilter || (i.category_id !== null && inFilter.has(i.category_id))) &&
+        (!q || i.name.toLowerCase().includes(q))
     );
+    const showEmpty = !q && !category;
+    const out: MenuSection[] = [];
+    for (const node of categoryTree(menu.categories)) {
+      if (inFilter && !inFilter.has(node.category.id)) continue;
+      const row = {
+        id: node.category.id,
+        name: node.category.name,
+        depth: node.depth,
+        active: node.category.is_active,
+        hasChildren: menu.categories.some((c) => c.parent_id === node.category.id),
+        items: items.filter((i) => i.category_id === node.category.id)
+      };
+      if (node.depth === 0 || out.length === 0) out.push({ id: row.id, rows: [row] });
+      else out[out.length - 1].rows.push(row);
+    }
     const known = new Set(menu.categories.map((c) => c.id));
-    const out = menu.categories
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        active: c.is_active,
-        items: items.filter((i) => i.category_id === c.id)
-      }))
-      .filter((g) => g.items.length > 0 || (!q && !category));
     const loose = items.filter((i) => !i.category_id || !known.has(i.category_id));
-    if (loose.length > 0) out.push({ id: 'none', name: 'Other', active: true, items: loose });
-    return out;
+    if (loose.length > 0) {
+      out.push({
+        id: 'none',
+        rows: [{ id: 'none', name: 'Other', depth: 0, active: true, hasChildren: false, items: loose }]
+      });
+    }
+    return out
+      .map((section) => {
+        const { rows } = section;
+        const keep = rows.map((r) => r.items.length > 0 || (showEmpty && !r.hasChildren));
+        for (let i = rows.length - 1; i >= 0; i--) {
+          for (let j = i + 1; !keep[i] && j < rows.length && rows[j].depth > rows[i].depth; j++) {
+            keep[i] = keep[j];
+          }
+        }
+        return { ...section, rows: rows.filter((_, i) => keep[i]) };
+      })
+      .filter((section) => section.rows.length > 0);
   }, [menu, search, category]);
 
   if (isPending) {
@@ -210,9 +249,9 @@ export function MenuScreen({ storeId }: { storeId: string }) {
               aria-label='Category'
             >
               <NativeSelectOption value=''>All categories</NativeSelectOption>
-              {menu.categories.map((c) => (
-                <NativeSelectOption key={c.id} value={c.id}>
-                  {c.name}
+              {categoryTree(menu.categories).map((node) => (
+                <NativeSelectOption key={node.category.id} value={node.category.id}>
+                  {indentedName(node)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -249,65 +288,84 @@ export function MenuScreen({ storeId }: { storeId: string }) {
               </Button>
             </div>
           )}
-          {groups.length === 0 ? (
+          {sections.length === 0 ? (
             <Note>No items match.</Note>
           ) : (
-            groups.map((group) => (
-              <Card key={group.id} className='gap-0 py-0'>
-                <CardContent className='px-4'>
-                  <div className='flex items-center justify-between gap-2 pt-4'>
-                    <h2 className='text-muted-foreground text-sm font-semibold'>
-                      {group.name}
-                      {!group.active && ' (hidden on the POS)'}
-                      {(() => {
-                        const hours =
-                          menu.categories.find((c) => c.id === group.id)?.schedule ?? [];
-                        return hours.length > 0 ? ` · ${scheduleSummary(hours)}` : '';
-                      })()}
-                    </h2>
-                    {canChange && group.id !== 'none' && (
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        onClick={() =>
-                          setCategoryDialog({
-                            category: menu.categories.find((c) => c.id === group.id) ?? null,
-                            open: true
-                          })
-                        }
+            sections.map((section) => (
+              <Card key={section.id} className='gap-0 py-0'>
+                <CardContent className='px-4 pb-1'>
+                  {section.rows.map((group) => {
+                    const Heading = group.depth === 0 ? 'h2' : 'h3';
+                    const hours = menu.categories.find((c) => c.id === group.id)?.schedule ?? [];
+                    return (
+                      <div
+                        key={group.id}
+                        className={cn(group.depth > 0 && 'border-l-2 pl-3')}
+                        style={group.depth > 1 ? { marginLeft: `${(group.depth - 1) * 0.75}rem` } : undefined}
                       >
-                        Edit category
-                      </Button>
-                    )}
-                  </div>
-                  {group.items.length === 0 && (
-                    <p className='text-muted-foreground py-3 text-sm'>No items yet.</p>
-                  )}
-                  <ul className='divide-y'>
-                    {group.items.map((item) => (
-                      <ItemRow
-                        key={item.id}
-                        item={item}
-                        currency={currency}
-                        canChange={canChange}
-                        pending={busy === item.id}
-                        onToggle={(available) => toggle(item, available)}
-                        selected={picked.has(item.id)}
-                        onSelect={
-                          canChange
-                            ? (checked) =>
-                                setPicked((prev) => {
-                                  const next = new Set(prev);
-                                  if (checked) next.add(item.id);
-                                  else next.delete(item.id);
-                                  return next;
+                        <div className='flex items-center justify-between gap-2 pt-4'>
+                          <Heading
+                            className={cn(
+                              'text-sm font-semibold',
+                              group.depth === 0 ? 'text-foreground' : 'text-muted-foreground'
+                            )}
+                          >
+                            {group.name}
+                            {group.items.length > 0 && (
+                              <span className='text-muted-foreground font-normal'>
+                                {' '}
+                                · {group.items.length}
+                              </span>
+                            )}
+                            {!group.active && ' (hidden on the POS)'}
+                            {hours.length > 0 ? ` · ${scheduleSummary(hours)}` : ''}
+                          </Heading>
+                          {canChange && group.id !== 'none' && (
+                            <Button
+                              variant='ghost'
+                              size='sm'
+                              onClick={() =>
+                                setCategoryDialog({
+                                  category: menu.categories.find((c) => c.id === group.id) ?? null,
+                                  open: true
                                 })
-                            : null
-                        }
-                        onEdit={() => setItemDialog({ item, open: true })}
-                      />
-                    ))}
-                  </ul>
+                              }
+                            >
+                              Edit category
+                            </Button>
+                          )}
+                        </div>
+                        {group.items.length === 0 && !group.hasChildren && (
+                          <p className='text-muted-foreground py-3 text-sm'>No items yet.</p>
+                        )}
+                        <ul className='divide-y'>
+                          {group.items.map((item) => (
+                            <ItemRow
+                              key={item.id}
+                              item={item}
+                              currency={currency}
+                              canChange={canChange}
+                              pending={busy === item.id}
+                              onToggle={(available) => toggle(item, available)}
+                              selected={picked.has(item.id)}
+                              onSelect={
+                                canChange
+                                  ? (checked) =>
+                                      setPicked((prev) => {
+                                        const next = new Set(prev);
+                                        if (checked) next.add(item.id);
+                                        else next.delete(item.id);
+                                        return next;
+                                      })
+                                  : null
+                              }
+                              onEdit={() => setItemDialog({ item, open: true })}
+                            />
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
                 </CardContent>
               </Card>
             ))

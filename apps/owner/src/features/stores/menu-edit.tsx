@@ -36,6 +36,7 @@ import {
 import { errorMessage } from '@/lib/api-client';
 import { formatMoney, timeAgo } from '@/lib/display';
 import { useMenuChanges, useMenuDrafts, type Menu, type MenuChange, type MenuItem } from './api';
+import { categoryTree, indentedName } from './menu-tree';
 
 const FIELD_LABELS: Record<string, string> = {
   name: 'Name',
@@ -230,9 +231,9 @@ function ItemForm({
             onChange={(e) => set('category_id', e.target.value)}
           >
             <NativeSelectOption value=''>No category</NativeSelectOption>
-            {menu.categories.map((c) => (
-              <NativeSelectOption key={c.id} value={c.id}>
-                {c.name}
+            {categoryTree(menu.categories).map((node) => (
+              <NativeSelectOption key={node.category.id} value={node.category.id}>
+                {indentedName(node)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
