@@ -161,6 +161,7 @@ export class OwnerChannelMenusService {
       categories: (data.categories as Row[]).map((c) => ({
         id: String(c.id),
         name: String(c.name),
+        parent_id: c.parent_id == null || c.parent_id === '' ? null : String(c.parent_id),
         sort_order: num(c.sort_order),
       })),
       items: (data.products as Row[]).map((p) => {
