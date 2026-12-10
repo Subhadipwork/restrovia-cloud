@@ -682,7 +682,7 @@ export type ChannelMenuItem = {
 export type ChannelMenu = {
   menu: { id: string; name: string };
   has_menu: boolean;
-  categories: { id: string; name: string; sort_order: number }[];
+  categories: { id: string; name: string; parent_id: string | null; sort_order: number }[];
   items: ChannelMenuItem[];
 };
 
