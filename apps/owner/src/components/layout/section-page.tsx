@@ -186,6 +186,7 @@ export function SectionPage({
 
 /** A card in a section page: an icon chip and a title, then its fields. */
 export function SectionCard({
+  id,
   icon,
   tone,
   title,
@@ -194,6 +195,8 @@ export function SectionCard({
   highlight = false,
   children
 }: {
+  /** An anchor, so a page can link straight to this section. */
+  id?: string;
   icon: IconName;
   tone: SectionTone;
   title: string;
@@ -204,8 +207,9 @@ export function SectionCard({
 }) {
   return (
     <section
+      id={id}
       className={cn(
-        'bg-card rounded-2xl border p-5 transition-shadow duration-150 ease-out hover:shadow-sm',
+        'bg-card scroll-mt-28 rounded-2xl border p-5 transition-shadow duration-150 ease-out hover:shadow-sm',
         highlight && cn('border-l-4', TONES[tone].bar)
       )}
     >

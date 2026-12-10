@@ -7,6 +7,7 @@ export default async function TableQrPage({ params }: { params: Promise<{ storeI
   const { storeId } = await params;
   return (
     <SectionPage
+      wide
       eyebrow='Table QR'
       tone='orange'
       icon='armchair'
