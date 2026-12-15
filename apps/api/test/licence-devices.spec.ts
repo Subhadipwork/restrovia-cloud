@@ -312,6 +312,13 @@ describe('admin Move to existing store', () => {
     expect(Date.parse(claims.ends_at)).toBe(end.getTime());
     await checkIn(original, machine).expect(410);
     expect((await storeOf(reinstall.storeId))?.status).toBe('deleted');
+    const code = reinstall.storeId.replace(/-/g, '').slice(0, 8);
+    const listed = await agent.get(`/api/admin/stores?search=${code}`).expect(200);
+    expect(listed.body.data).toEqual([]);
+    const deleted = await agent
+      .get(`/api/admin/stores?search=${code}&status=deleted`)
+      .expect(200);
+    expect(deleted.body.data.map((s: { id: string }) => s.id)).toEqual([reinstall.storeId]);
     const moved = await db.query.orders.findFirst({
       where: eq(schema.orders.deviceId, reinstall.posId),
     });

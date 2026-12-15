@@ -15,6 +15,7 @@ import {
   ilike,
   inArray,
   isNull,
+  ne,
   or,
   sql,
   type SQL,
@@ -156,7 +157,8 @@ export class AdminService {
         )!,
       );
     }
-    if (filters.status) where.push(eq(stores.status, filters.status));
+    // A store whose POS moved to another café is deleted; it shows only under the Deleted filter.
+    where.push(filters.status ? eq(stores.status, filters.status) : ne(stores.status, 'deleted'));
     if (filters.activation) where.push(eq(stores.activation, filters.activation));
     if (filters.licence) {
       where.push(
