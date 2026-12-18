@@ -38,6 +38,8 @@ export type TablePage = {
   menu_theme?: 'auto' | 'light' | 'dark' | 'cream';
   /** Quick games for guests while they wait (the Games add-on); on until the owner turns them off. */
   games?: boolean;
+  /** The games the owner switched off, by the POS's game ids; missing from a POS before game choice. */
+  hidden_games?: string[];
   logo: string;
   cover: string;
   buttons: string[];
