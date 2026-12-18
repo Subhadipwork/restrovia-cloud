@@ -147,6 +147,27 @@ export const deviceLinkCodes = pgTable(
   ],
 );
 
+/** Codes emailed to sign in on a reinstalled POS and move it back into its café. */
+export const posRecoveryCodes = pgTable(
+  'pos_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => posDevices.id, { onDelete: 'cascade' }),
+    email: citext('email').notNull(),
+    codeHash: bytea('code_hash').notNull(),
+    attempts: smallint('attempts').notNull().default(0),
+    expiresAt: tstz('expires_at').notNull(),
+    usedAt: tstz('used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('pos_recovery_codes_device_idx').on(t.deviceId, t.createdAt),
+    index('pos_recovery_codes_email_idx').on(t.email, t.createdAt),
+  ],
+);
+
 export const ownerInvites = pgTable(
   'owner_invites',
   {

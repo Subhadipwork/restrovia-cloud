@@ -46,6 +46,22 @@ export const CLOUD_BACKUP = {
   staleUploadHours: 24,
 } as const;
 
+/** Signing in on a reinstalled POS to move it back into its café (`/api/pos/recover`). */
+export const POS_RECOVERY = {
+  codeDigits: 6,
+  codeMinutes: 10,
+  /** Wrong tries before an emailed code stops working. */
+  codeAttempts: 5,
+  /** Codes one email address may be sent in an hour. */
+  codesPerHour: 5,
+  /** How long the café list a sign-in answers can be used to recover. */
+  ticketMinutes: 15,
+} as const;
+
+/** `replace` switches off one of the café's computers; `add` runs this one next to them. */
+export const POS_RECOVERY_MODES = ['replace', 'add'] as const;
+export type PosRecoveryMode = (typeof POS_RECOVERY_MODES)[number];
+
 export const OWNER_STATUSES = ['active', 'disabled'] as const;
 export type OwnerStatus = (typeof OWNER_STATUSES)[number];
 

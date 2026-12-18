@@ -11,6 +11,7 @@ import request from 'supertest';
 import { CLOUD_BACKUP } from '@restrovia/shared';
 import * as schema from '../src/db/schema/index.js';
 import { PosBackupsService } from '../src/pos-backups/pos-backups.service.js';
+import { DeviceMoveService } from '../src/pos/device-move.service.js';
 import { createTestApp, posCall, registerPos, resetDatabase, testDatabaseUrl } from './helpers.js';
 
 const url = testDatabaseUrl();
@@ -329,6 +330,29 @@ describe('Restrovia Cloud backup across a store', () => {
     const pending = await posCall(app, a, 'POST', '/api/pos/backups', startBody(randomBytes(20)));
     const foreignPart = await putPart(b, pending.body.id, 0, randomBytes(20));
     expect(foreignPart.status).toBe(404);
+  });
+
+  it('takes a computer’s backups along when it moves to another store', async () => {
+    const moved = await newPos();
+    const target = await newPos();
+    const file = randomBytes(300);
+    const done = await upload(moved, file);
+
+    // The target's own computer is replaced, as on a reinstall; the list is read by store.
+    await app.get(DeviceMoveService).move({
+      deviceId: moved.posId,
+      targetStoreId: target.storeId,
+      retireDeviceId: target.posId,
+    });
+
+    const [row] = await db
+      .select()
+      .from(schema.posBackupFiles)
+      .where(eq(schema.posBackupFiles.id, done.id));
+    expect(row.storeId).toBe(target.storeId);
+    expect((await list(moved)).backups.map((x) => x.id)).toEqual([done.id]);
+    const res = await download(moved, done.id).expect(200);
+    expect(Buffer.compare(res.body as Buffer, file)).toBe(0);
   });
 
   it('keeps the newest 7 of each kind per computer and pages the list', async () => {

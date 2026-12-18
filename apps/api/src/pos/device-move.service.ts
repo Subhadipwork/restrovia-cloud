@@ -17,6 +17,7 @@ import {
   orders,
   pairingCodes,
   plans,
+  posBackupFiles,
   posBackups,
   posDevices,
   posPresence,
@@ -214,7 +215,16 @@ export class DeviceMoveService {
       await tx.update(orderItems).set({ storeId: to }).where(inArray(orderItems.orderId, orderIds));
       await tx.update(orderBills).set({ storeId: to }).where(inArray(orderBills.orderId, orderIds));
     }
-    for (const table of [syncEvents, posPresence, posBackups, storeDiagnostics, supportTickets]) {
+    // Backup files stay where they are on disk: storage_path is relative and keeps the old store id.
+    const moving = [
+      syncEvents,
+      posPresence,
+      posBackups,
+      posBackupFiles,
+      storeDiagnostics,
+      supportTickets,
+    ];
+    for (const table of moving) {
       await tx
         .update(table)
         .set({ storeId: to })
