@@ -372,14 +372,12 @@ describe('emailed sign-in code', () => {
 });
 
 describe('owners with two-step sign-in', () => {
-  it('asks for the app code after the password or the emailed code', async () => {
-    const cafe = await registerPos(app);
-    const owner = await ownerOf(cafe.storeId);
+  async function enableTwoFactor(email: string) {
     const agent = request.agent(app.getHttpServer());
     await agent
       .post('/api/owner/auth/login')
       .set(OWNER_CSRF)
-      .send({ email: owner.email, password: PASSWORD })
+      .send({ email, password: PASSWORD })
       .expect(200);
     const setup = await agent
       .post('/api/owner/me/2fa/setup')
@@ -392,6 +390,13 @@ describe('owners with two-step sign-in', () => {
       .set(OWNER_CSRF)
       .send({ setup_token: setup.body.setup_token, code: totpCode(setup.body.secret, step) })
       .expect(200);
+    return { secret: setup.body.secret as string, step };
+  }
+
+  it('asks for the app code after the password or the emailed code', async () => {
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    const { secret, step } = await enableTwoFactor(owner.email);
 
     const fresh = await registerPos(app);
     const first = await signIn(fresh, owner.email).expect(200);
@@ -404,17 +409,17 @@ describe('owners with two-step sign-in', () => {
       .expect(200);
     await posCall(app, fresh, 'POST', '/api/pos/recover/2fa', {
       challenge: portal.body.challenge_token,
-      code: totpCode(setup.body.secret, step + 1),
+      code: totpCode(secret, step + 1),
     }).expect(401);
     await request(app.getHttpServer())
       .post('/api/owner/auth/2fa')
       .set(OWNER_CSRF)
-      .send({ challenge_token: first.body.challenge, code: totpCode(setup.body.secret, step + 1) })
+      .send({ challenge_token: first.body.challenge, code: totpCode(secret, step + 1) })
       .expect(401);
 
     const done = await posCall(app, fresh, 'POST', '/api/pos/recover/2fa', {
       challenge: first.body.challenge,
-      code: totpCode(setup.body.secret, step + 1),
+      code: totpCode(secret, step + 1),
     }).expect(200);
     expect(done.body.cafes.map((c: { store_id: string }) => c.store_id)).toEqual([cafe.storeId]);
 
@@ -426,5 +431,51 @@ describe('owners with two-step sign-in', () => {
       code: lastCode(owner.email),
     }).expect(200);
     expect(byEmail.body.status).toBe('2fa_required');
+  });
+
+  it('refuses a challenge once the password changed after it was given', async () => {
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    const { secret, step } = await enableTwoFactor(owner.email);
+    const fresh = await registerPos(app);
+    const first = await signIn(fresh, owner.email).expect(200);
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await db
+      .update(schema.owners)
+      .set({ passwordChangedAt: new Date() })
+      .where(eq(schema.owners.id, owner.id));
+    await posCall(app, fresh, 'POST', '/api/pos/recover/2fa', {
+      challenge: first.body.challenge,
+      code: totpCode(secret, step + 1),
+    })
+      .expect(401)
+      .expect((r) => expect(r.body.error).toBe('challenge_expired'));
+  });
+});
+
+describe('owners whose password was set by an admin', () => {
+  it('refuses the temporary password but lets an emailed code in', async () => {
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    await db
+      .update(schema.owners)
+      .set({ mustChangePassword: true })
+      .where(eq(schema.owners.id, owner.id));
+    const fresh = await registerPos(app);
+
+    await signIn(fresh, owner.email, 'wrong password').expect(401);
+    await signIn(fresh, owner.email)
+      .expect(403)
+      .expect((r) => expect(r.body.error).toBe('password_change_required'));
+
+    await posCall(app, fresh, 'POST', '/api/pos/recover/email-code', { email: owner.email }).expect(
+      200,
+    );
+    const res = await posCall(app, fresh, 'POST', '/api/pos/recover/email-sign-in', {
+      email: owner.email,
+      code: lastCode(owner.email),
+    }).expect(200);
+    expect(res.body.cafes.map((c: { store_id: string }) => c.store_id)).toEqual([cafe.storeId]);
   });
 });
