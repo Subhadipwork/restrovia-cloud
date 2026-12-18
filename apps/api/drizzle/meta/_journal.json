@@ -316,6 +316,13 @@
       "when": 1797570712172,
       "tag": "0044_table_games",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797604647162,
+      "tag": "0045_pos_recovery_codes",
+      "breakpoints": true
     }
   ]
 }
