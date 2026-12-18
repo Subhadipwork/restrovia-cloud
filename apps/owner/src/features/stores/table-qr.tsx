@@ -112,6 +112,7 @@ import {
   useQrStyle,
   type QrStyle
 } from './qr-style';
+import { MenuDesignCard } from './menu-design';
 import { LOGO, readImage, TablePageEditor, type TablePage, type TablePagePart } from './table-page';
 import {
   AddTablesDialog,
@@ -146,6 +147,7 @@ type Change = {
 
 type Overview = {
   addon: boolean;
+  games_addon?: boolean;
   role: 'owner' | 'manager';
   online: boolean;
   changes: Change[];
@@ -1904,19 +1906,31 @@ function SectionData({
   );
 }
 
-/** Table QR → Ordering: what guests can do after they scan. */
+/** Table QR → Ordering: what guests can do after they scan, and how the menu looks. */
 export function TableQrOrderingScreen({ storeId }: { storeId: string }) {
   return (
     <SectionData storeId={storeId}>
       {(data, send, saving) => (
-        <OrderingCard
-          key={`ordering-${data.synced_at}`}
-          stored={data.ordering}
-          rules={data.rules}
-          canEdit={data.addon && data.role === 'owner'}
-          saving={saving}
-          onSave={(actions) => send(actions, 'Ordering sent to the POS')}
-        />
+        <div className='flex flex-col gap-6'>
+          <OrderingCard
+            key={`ordering-${data.synced_at}`}
+            stored={data.ordering}
+            rules={data.rules}
+            canEdit={data.addon && data.role === 'owner'}
+            saving={saving}
+            onSave={(actions) => send(actions, 'Ordering sent to the POS')}
+          />
+          <MenuDesignCard
+            key={`menu-design-${data.synced_at}`}
+            storeId={storeId}
+            storeName={data.store_name}
+            stored={data.page}
+            gamesAddon={Boolean(data.games_addon)}
+            canEdit={data.addon && data.role === 'owner'}
+            saving={saving}
+            onSave={(page) => send([{ type: 'page', page }], 'Menu design sent to the POS')}
+          />
+        </div>
       )}
     </SectionData>
   );
