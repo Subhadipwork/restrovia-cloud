@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Inject,
@@ -65,6 +66,7 @@ type Challenge = {
   via: Proof;
   email: string;
   exp: number;
+  iat: number;
   failedAtStart: number;
 };
 
@@ -94,6 +96,7 @@ const MINUTE = 60_000;
 const invalidCode = () => new UnauthorizedException({ error: 'invalid_code' });
 const ticketExpired = () => new UnauthorizedException({ error: 'ticket_expired' });
 const challengeExpired = () => new UnauthorizedException({ error: 'challenge_expired' });
+const passwordChangeRequired = () => new ForbiddenException({ error: 'password_change_required' });
 
 /**
  * Sign-in on a POS that was installed again (formatted computer, deleted data folder, new PC):
@@ -117,6 +120,8 @@ export class PosRecoveryService {
     ctx: RequestContext,
   ): Promise<RecoverySignIn> {
     const owner = await this.ownerAuth.checkPassword(email, password, ctx);
+    // A password set by an admin is temporary: the owner portal also refuses it until replaced.
+    if (owner.mustChangePassword) throw passwordChangeRequired();
     if (owner.totpSecretEnc) return this.challengeFor(device, owner, 'password', email);
     return this.ticketFor(device, owner, 'password', email);
   }
@@ -216,6 +221,7 @@ export class PosRecoveryService {
       owner.status !== 'active' ||
       !owner.totpSecretEnc ||
       isLocked(owner) ||
+      (owner.passwordChangedAt && owner.passwordChangedAt.getTime() > challenge.iat) ||
       owner.failedLogins - challenge.failedAtStart >= OWNER_AUTH.challengeAttempts
     ) {
       throw challengeExpired();
@@ -311,6 +317,7 @@ export class PosRecoveryService {
       via,
       email,
       exp: Date.now() + OWNER_AUTH.challengeMinutes * MINUTE,
+      iat: Date.now(),
       failedAtStart: owner.failedLogins,
     };
     return { status: '2fa_required', challenge: this.seal(challenge) };
