@@ -2,7 +2,7 @@
 
 import { Children, cloneElement, useCallback, useMemo, useSyncExternalStore, type ReactElement } from 'react';
 
-export type CardLayout = 'stack' | 'steps' | 'poster' | 'menu' | 'label' | 'arch' | 'wave' | 'ticket' | 'glow';
+export type CardLayout = 'stack' | 'steps' | 'poster' | 'menu' | 'label' | 'arch' | 'wave' | 'ticket' | 'glow' | 'frame' | 'number' | 'badge';
 
 export type CardFont = 'bold' | 'clean' | 'serif' | 'rounded' | 'mono';
 export type CardPattern = 'none' | 'dots' | 'grid' | 'stripes' | 'checks';
@@ -37,6 +37,9 @@ export const LAYOUT_LABELS: Record<CardLayout, string> = {
   wave: 'Wave',
   ticket: 'Ticket',
   glow: 'Glow',
+  frame: 'Scan-me frame',
+  number: 'Big number',
+  badge: 'Round stamp',
   stack: 'Simple'
 };
 
@@ -171,6 +174,24 @@ export const CARD_TEMPLATES: Template[] = [
     name: 'Coastal',
     hint: 'Blue wave with stripes',
     style: { layout: 'wave', bg: '#f0f9ff', ink: '#0c4a6e', accent: '#0284c7', frame: 'none', radius: 20, band: false, panel: true, font: 'clean', pattern: 'stripes' }
+  },
+  {
+    id: 'scanme',
+    name: 'Scan me',
+    hint: 'Code in a bold frame',
+    style: { layout: 'frame', bg: '#fff7ed', ink: '#1c1917', accent: '#ea580c', frame: 'none', radius: 18, band: false, panel: true, font: 'bold', pattern: 'dots' }
+  },
+  {
+    id: 'tableno',
+    name: 'Big number',
+    hint: 'Table number seen from afar',
+    style: { layout: 'number', bg: '#111827', ink: '#ffffff', accent: '#facc15', frame: 'none', radius: 18, band: false, panel: true, font: 'clean' }
+  },
+  {
+    id: 'stamp',
+    name: 'Round stamp',
+    hint: 'Café name around the code',
+    style: { layout: 'badge', bg: '#f3efe6', ink: '#1f3b2d', accent: '#1f6f4a', frame: 'none', radius: 20, band: false, panel: true, font: 'serif' }
   }
 ];
 
@@ -183,7 +204,7 @@ export function templateStyle(id: string): CardStyle {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const FRAMES = ['none', 'thin', 'dashed', 'solid'] as const;
-const LAYOUTS = ['stack', 'steps', 'poster', 'menu', 'label', 'arch', 'wave', 'ticket', 'glow'] as const;
+const LAYOUTS = ['stack', 'steps', 'poster', 'menu', 'label', 'arch', 'wave', 'ticket', 'glow', 'frame', 'number', 'badge'] as const;
 const FONTS = Object.keys(FONT_LABELS) as CardFont[];
 const PATTERNS = Object.keys(PATTERN_LABELS) as CardPattern[];
 
@@ -296,10 +317,10 @@ export const HINT = 'Scan with your phone camera';
 export const TABLE_LABEL = 'Table';
 
 /** Layouts that print a "Table" word above the table's name. */
-export const LABEL_LAYOUTS: CardLayout[] = ['poster', 'ticket'];
+export const LABEL_LAYOUTS: CardLayout[] = ['poster', 'ticket', 'number'];
 
 /** Which lines each layout draws, so the editor only offers text that shows. */
-export const HINT_LAYOUTS: CardLayout[] = ['steps', 'poster', 'arch', 'wave', 'ticket', 'glow'];
+export const HINT_LAYOUTS: CardLayout[] = ['steps', 'poster', 'arch', 'wave', 'ticket', 'glow', 'frame', 'number', 'badge'];
 export const FOOTER_LAYOUTS: CardLayout[] = ['menu', 'label', 'stack', 'wave', 'glow'];
 
 export function useCardWords(storeId: string) {
@@ -384,6 +405,62 @@ const fit = (text: string, em: number) => `${em * Math.min(1, Math.max(0.55, Mat
 function split(header: string): [string, string] {
   const words = header.trim().split(/\s+/);
   return [words[0] ?? '', words.slice(1).join(' ')];
+}
+
+/** Shrinks a table name so even "Counter" fits across the card at poster size. */
+const bigFit = (text: string, em: number) => `${Math.min(em, 13.5 / Math.max(1, [...text].length * 0.62))}em`;
+
+/** Black or white, whichever reads better on the colour. */
+function textOn(colour: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#111111' : '#ffffff';
+}
+
+/** Rough widths of capital letters, in em, so letters around a circle sit evenly. */
+const glyphWidth = (c: string) => (/[\sIJ.,'·]/.test(c) ? 0.38 : /[MW]/.test(c) ? 0.95 : /[A-Z0-9ÀÁÂÄÉÈÊËÖÓÔÜÚ&]/.test(c) ? 0.7 : 0.62);
+
+/**
+ * Letters set one by one around a circle in a 100 × 100 box, without an SVG id, so many cards can
+ * share a page. `bottom` reads left to right along the lower edge; `max` is the widest arc in degrees.
+ */
+function ArcText({ text, r, colour, font, weight, bottom = false, max }: { text: string; r: number; colour: string; font: string; weight: number; bottom?: boolean; max: number }) {
+  const chars = [...text];
+  if (!chars.length) return null;
+  const track = 0.12;
+  const units = chars.reduce((sum, c) => sum + glyphWidth(c) + track, 0);
+  const size = Math.min(6.4, (r * ((max * Math.PI) / 180)) / units);
+  const span = ((units * size) / r) * (180 / Math.PI);
+  let along = 0;
+  return (
+    <>
+      {chars.map((c, i) => {
+        const w = glyphWidth(c) + track;
+        const step = ((along + w / 2) * size * 180) / (r * Math.PI) - span / 2;
+        along += w;
+        const angle = bottom ? 180 - step : step;
+        const rad = ((angle - 90) * Math.PI) / 180;
+        const x = 50 + r * Math.cos(rad);
+        const y = 50 + r * Math.sin(rad);
+        return (
+          <text
+            // eslint-disable-next-line react/no-array-index-key
+            key={i}
+            x={x}
+            y={y}
+            transform={`rotate(${bottom ? angle + 180 : angle} ${x} ${y})`}
+            textAnchor='middle'
+            dominantBaseline='central'
+            fill={colour}
+            fontFamily={font}
+            fontWeight={weight}
+            fontSize={size}
+          >
+            {c}
+          </text>
+        );
+      })}
+    </>
+  );
 }
 
 function QrImage({ text }: { text: CardText }) {
@@ -919,6 +996,166 @@ function cardLayout(style: CardStyle, text: CardText, aspect?: number, bare = fa
             {text.footer}
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (style.layout === 'frame') {
+    const onAccent = textOn(style.accent);
+    return (
+      <div style={{ ...tall, padding: '1.1em 1em 1.1em' }}>
+        <Brand text={text} />
+        <div style={{ width: '80%', marginTop: '1.9em' }}>
+          <div style={{ position: 'relative', background: style.accent, borderRadius: '1.1em', padding: '0.5em' }}>
+            {text.header && (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: '100%',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  maxWidth: '100%',
+                  background: style.accent,
+                  color: onAccent,
+                  borderRadius: '0.7em 0.7em 0 0',
+                  padding: '0.35em 1em 0.2em',
+                  fontFamily: face.head,
+                  fontWeight: face.weight,
+                  fontSize: fit(text.header, 1),
+                  lineHeight: 1.1,
+                  textTransform: 'uppercase',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  boxSizing: 'border-box'
+                }}
+              >
+                {text.header}
+              </div>
+            )}
+            <div style={{ background: '#ffffff', borderRadius: '0.7em', padding: '0.5em' }}>
+              <QrImage text={text} />
+            </div>
+          </div>
+          <div
+            aria-hidden
+            style={{
+              width: 0,
+              height: 0,
+              margin: '0 auto',
+              borderLeft: '0.9em solid transparent',
+              borderRight: '0.9em solid transparent',
+              borderTop: `0.9em solid ${style.accent}`
+            }}
+          />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4em', fontSize: '0.78em', fontWeight: 600 }}>
+          {text.hint && <Phone colour={style.accent} />}
+          {text.hint}
+        </div>
+        <div
+          style={{
+            background: style.ink,
+            color: textOn(style.ink),
+            borderRadius: '3em',
+            padding: '0.25em 1.3em',
+            fontFamily: face.head,
+            fontWeight: face.weight,
+            fontSize: '1.45em',
+            lineHeight: 1.2
+          }}
+        >
+          {text.table}
+        </div>
+      </div>
+    );
+  }
+
+  if (style.layout === 'number') {
+    return (
+      <div style={{ ...tall, paddingTop: '1.1em' }}>
+        <Brand text={text} style={{ color: style.accent }} />
+        <div style={{ width: '100%', padding: '0 0.6em', boxSizing: 'border-box' }}>
+          <div style={{ fontSize: '0.7em', fontWeight: 700, letterSpacing: '0.4em', textTransform: 'uppercase', opacity: 0.8 }}>
+            {text.table === 'Counter' ? 'Order at' : text.label}
+          </div>
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: bigFit(text.table, 5.4), lineHeight: 1, color: style.accent, marginTop: '0.05em' }}>
+            {text.table}
+          </div>
+        </div>
+        <div
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.8em',
+            background: '#ffffff',
+            color: '#111111',
+            borderRadius: '1.3em 1.3em 0 0',
+            padding: '0.9em 1em 1em',
+            boxSizing: 'border-box',
+            boxShadow: '0 -0.3em 1em rgba(0,0,0,0.1)',
+            textAlign: 'left'
+          }}
+        >
+          <div style={{ width: '48%', flexShrink: 0 }}>
+            <QrImage text={text} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 1.1), lineHeight: 1.15 }}>{text.header}</div>
+            {text.hint && <div style={{ fontSize: '0.62em', marginTop: '0.6em', color: '#555555', lineHeight: 1.3 }}>{text.hint}</div>}
+            <div style={{ width: '2.4em', height: '0.22em', borderRadius: '1em', background: style.accent, marginTop: '0.7em' }} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (style.layout === 'badge') {
+    const onAccent = textOn(style.accent);
+    return (
+      <div style={{ ...tall, padding: '1.2em 0.9em 1.2em' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5em' }}>
+          <Logo text={text} size={2.8} round ring={`0.1em solid ${style.accent}`} />
+          <div style={{ fontFamily: face.head, fontWeight: face.weight, fontSize: fit(text.header, 1.45), lineHeight: 1.1 }}>{text.header}</div>
+        </div>
+        <div style={{ position: 'relative', width: '92%', aspectRatio: '1' }}>
+          <svg viewBox='0 0 100 100' style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} aria-hidden>
+            <circle cx='50' cy='50' r='49' fill={style.accent} />
+            <circle cx='50' cy='50' r='46.6' fill='none' stroke={onAccent} strokeOpacity='0.55' strokeWidth='0.45' strokeDasharray='1.1 1.1' />
+            <ArcText text={text.store.toUpperCase()} r={41.5} colour={onAccent} font={face.head} weight={800} max={160} />
+            <ArcText text={text.hint.toUpperCase()} r={41.5} colour={onAccent} font={face.body} weight={600} max={130} bottom />
+          </svg>
+          <div
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              width: '48%',
+              transform: 'translate(-50%, -50%)',
+              background: '#ffffff',
+              borderRadius: '0.5em',
+              padding: '0.35em',
+              boxSizing: 'border-box'
+            }}
+          >
+            <QrImage text={text} />
+          </div>
+        </div>
+        <div
+          style={{
+            border: `0.12em solid ${style.accent}`,
+            color: style.ink,
+            borderRadius: '3em',
+            padding: '0.2em 1.3em',
+            fontFamily: face.head,
+            fontWeight: face.weight,
+            fontSize: '1.4em',
+            lineHeight: 1.2
+          }}
+        >
+          {text.table}
+        </div>
       </div>
     );
   }

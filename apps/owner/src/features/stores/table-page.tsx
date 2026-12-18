@@ -33,6 +33,11 @@ export type TablePage = {
   colour: string;
   tint: 'auto' | 'light' | 'dark';
   style: 'default' | 'classic' | 'editorial' | 'modern';
+  /** The guest menu's look; missing from a POS that predates menu designs. */
+  menu_layout?: 'list' | 'grid' | 'photo' | 'compact';
+  menu_theme?: 'auto' | 'light' | 'dark' | 'cream';
+  /** Quick games for guests while they wait (the Games add-on); on until the owner turns them off. */
+  games?: boolean;
   logo: string;
   cover: string;
   buttons: string[];
@@ -66,7 +71,7 @@ const BUTTONS: { id: string; label: string }[] = [
 /** Added by the owner, so not part of a new page. A POS without them refuses the whole save. */
 const CONTACT = ['location', 'whatsapp'];
 
-const EMPTY: TablePage = {
+export const EMPTY: TablePage = {
   enabled: false,
   title: '',
   tagline: '',
@@ -102,18 +107,20 @@ const STYLES: { id: TablePage['style']; label: string; sample: string; className
 ];
 
 /** A row of picture-like choices that behave as radio buttons. */
-function Choices<T extends string>({
+export function Choices<T extends string>({
   label,
   value,
   options,
   onChange,
-  columns
+  columns,
+  disabled = false
 }: {
   label: string;
   value: T;
   options: { id: T; body: React.ReactNode }[];
   onChange: (value: T) => void;
   columns: string;
+  disabled?: boolean;
 }) {
   return (
     <div role='radiogroup' aria-label={label} className={cn('grid gap-2', columns)}>
@@ -123,6 +130,7 @@ function Choices<T extends string>({
           type='button'
           role='radio'
           aria-checked={value === option.id}
+          disabled={disabled}
           onClick={() => onChange(option.id)}
           className={cn(
             'rounded-xl border p-3 text-start transition-all duration-150 ease-out',

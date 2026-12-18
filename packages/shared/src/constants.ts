@@ -296,6 +296,7 @@ export const LICENCE_FEATURES = [
   'customer_sync',
   'loyalty_card',
   'review_qr',
+  'table_games',
 ] as const;
 export type LicenceFeature = (typeof LICENCE_FEATURES)[number];
 
