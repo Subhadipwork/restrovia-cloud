@@ -209,7 +209,7 @@ describe('store add-ons and licences', () => {
     });
   });
 
-  it('grants the table page add-ons from migration 0037 into the licence', async () => {
+  it('grants the table page add-ons from migrations 0037 and 0044 into the licence', async () => {
     const catalogue = await superAdmin.get('/api/admin/addons').expect(200);
     const byCode = (code: string) =>
       catalogue.body.find((a: { code: string }) => a.code === code);
@@ -220,9 +220,14 @@ describe('store add-ons and licences', () => {
       requires: ['table_qr'],
     });
     expect(byCode('review_qr')).toMatchObject({ status: 'draft', scope: 'cloud', requires: [] });
+    expect(byCode('table_games')).toMatchObject({
+      status: 'draft',
+      scope: 'pos',
+      requires: ['table_qr'],
+    });
 
     const pos = await storeOnPlan('starter_monthly');
-    for (const code of ['review_qr', 'loyalty_card', 'table_qr']) {
+    for (const code of ['review_qr', 'loyalty_card', 'table_qr', 'table_games']) {
       await addTo(pos.storeId, {
         action: 'grant',
         addon_code: code,
@@ -231,7 +236,12 @@ describe('store add-ons and licences', () => {
         note: 'Pilot, paid by UPI',
       }).expect(201);
     }
-    expect(await licenceFeatures(pos)).toEqual(['table_qr', 'loyalty_card', 'review_qr']);
+    expect(await licenceFeatures(pos)).toEqual([
+      'table_qr',
+      'loyalty_card',
+      'review_qr',
+      'table_games',
+    ]);
   });
 
   it('gives a free add-on that never ends and refuses adding it twice', async () => {

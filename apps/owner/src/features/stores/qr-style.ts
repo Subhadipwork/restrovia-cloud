@@ -25,7 +25,10 @@ export const QR_PRESETS: { id: string; name: string; style: QrStyle }[] = [
   { id: 'dotted', name: 'Dotted', style: { ...PLAIN_QR, dots: 'dots', eye: 'dot', pupil: 'dot', colour: '#14532d', eyeColour: '#14532d' } },
   { id: 'classy', name: 'Classy', style: { ...PLAIN_QR, dots: 'classy-rounded', eye: 'extra-rounded', colour: '#431407', eyeColour: '#9a3412' } },
   { id: 'sunset', name: 'Sunset', style: { ...PLAIN_QR, dots: 'extra-rounded', eye: 'extra-rounded', pupil: 'dot', colour: '#9f1239', eyeColour: '#7c2d12', fade: '#7c2d12' } },
-  { id: 'ocean', name: 'Ocean', style: { ...PLAIN_QR, dots: 'classy', eye: 'extra-rounded', pupil: 'dot', colour: '#1e3a8a', eyeColour: '#1e3a8a', fade: '#0f766e' } }
+  { id: 'ocean', name: 'Ocean', style: { ...PLAIN_QR, dots: 'classy', eye: 'extra-rounded', pupil: 'dot', colour: '#1e3a8a', eyeColour: '#1e3a8a', fade: '#0f766e' } },
+  { id: 'espresso', name: 'Espresso', style: { ...PLAIN_QR, dots: 'classy', eye: 'square', pupil: 'dot', colour: '#3b2418', eyeColour: '#78350f' } },
+  { id: 'berry', name: 'Berry', style: { ...PLAIN_QR, dots: 'dots', eye: 'extra-rounded', pupil: 'dot', colour: '#831843', eyeColour: '#4c0519', fade: '#581c87' } },
+  { id: 'midnight', name: 'Midnight', style: { ...PLAIN_QR, dots: 'extra-rounded', eye: 'dot', pupil: 'dot', colour: '#0f172a', eyeColour: '#1d4ed8', fade: '#312e81' } }
 ];
 
 export const DOT_LABELS: Record<QrStyle['dots'], string> = {

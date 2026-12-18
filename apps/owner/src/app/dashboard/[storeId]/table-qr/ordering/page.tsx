@@ -15,7 +15,7 @@ export default async function TableQrOrderingPage({
       tone='amber'
       icon='ordering'
       title='What guests can do after they scan'
-      description='Let guests order from their phone or only browse the menu, and choose whether they can call a waiter or ask for the bill.'
+      description='Let guests order from their phone or only browse the menu, choose whether they can call a waiter or ask for the bill, and pick how the menu looks.'
       how={{
         title: 'Ordering, your way.',
         intro: 'Decide how much guests can do from the table, and keep control of who can order.',

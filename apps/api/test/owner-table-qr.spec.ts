@@ -426,7 +426,7 @@ describe('Outlet → Table QR in the owner portal', () => {
     await send(pos, snapshot(new Date(), { loyalty }));
     const owner = await ownerOf(pos.storeId);
     let res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
-    expect(res.body).toMatchObject({ loyalty, loyalty_addon: false });
+    expect(res.body).toMatchObject({ loyalty, loyalty_addon: false, games_addon: false });
 
     const post = (agent: ReturnType<typeof request.agent>, actions: unknown[]) =>
       agent.post(`/api/owner/stores/${pos.storeId}/table-qr/changes`).set(CSRF).send({ actions });

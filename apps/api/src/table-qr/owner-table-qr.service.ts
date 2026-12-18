@@ -83,6 +83,7 @@ export class OwnerTableQrService {
     const base = {
       addon: state.features.includes('table_qr'),
       loyalty_addon: state.features.includes('loyalty_card'),
+      games_addon: state.features.includes('table_games'),
       role,
       online,
       changes: changes.map(({ actions, result, ...c }) => ({
