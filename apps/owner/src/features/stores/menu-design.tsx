@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Android } from '@/components/ui/android';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -13,6 +14,19 @@ import { isDark } from './table-page-preview';
 
 type Layout = NonNullable<TablePage['menu_layout']>;
 type Theme = NonNullable<TablePage['menu_theme']>;
+
+/** The guest games, by the ids the POS uses (TABLE_GAMES in restrovia-pos). */
+const GAMES: { id: string; label: string; hint: string }[] = [
+  { id: 'sudoku', label: 'Mini sudoku', hint: 'Easy, medium or hard' },
+  { id: 'memory', label: 'Food match', hint: 'Find the pairs' },
+  { id: 'xo', label: 'Tic-tac-toe', hint: 'Vs phone or 2 players' },
+  { id: 'four', label: 'Four in a row', hint: 'Vs phone or 2 players' },
+  { id: 'dots', label: 'Dots and boxes', hint: 'Vs phone or 2 players' },
+  { id: 'slide', label: 'Slide puzzle', hint: '3 × 3 or 4 × 4' }
+];
+
+const GAMES_LINE =
+  'Sudoku, food match, tic-tac-toe, four in a row, dots and boxes and a slide puzzle, on the table page and the order screen.';
 
 const LAYOUTS: { id: Layout; label: string; hint: string }[] = [
   { id: 'list', label: 'List', hint: 'Photo beside each dish' },
@@ -494,10 +508,14 @@ export function MenuDesignCard({
   const known = typeof stored?.menu_layout === 'string';
   // A POS from before the games does not send the switch, and would drop it.
   const gamesKnown = typeof stored?.games === 'boolean';
+  const [hidden, setHidden] = useState<string[]>(stored?.hidden_games ?? []);
+  const hiddenKnown = Array.isArray(stored?.hidden_games);
+  const shown = GAMES.filter((game) => !hidden.includes(game.id));
   const changed =
     layout !== stored?.menu_layout ||
     theme !== stored?.menu_theme ||
-    (gamesKnown && games !== stored?.games);
+    (gamesKnown && games !== stored?.games) ||
+    (hiddenKnown && hidden.join() !== (stored?.hidden_games ?? []).join());
   const off = !canEdit || saving || !known;
 
   return (
@@ -559,8 +577,7 @@ export function MenuDesignCard({
               <p className='text-muted-foreground text-xs'>
                 {!gamesAddon ? (
                   <>
-                    Mini sudoku, food match and tic-tac-toe on the table page and the order screen.
-                    Add Games from the{' '}
+                    {GAMES_LINE} Add Games from the{' '}
                     <Link
                       className='text-foreground underline'
                       href={`/dashboard/${storeId}/marketplace`}
@@ -570,7 +587,7 @@ export function MenuDesignCard({
                     .
                   </>
                 ) : gamesKnown ? (
-                  'Mini sudoku, food match and tic-tac-toe on the table page and the order screen.'
+                  GAMES_LINE
                 ) : (
                   'Update the POS to turn the games on or off here.'
                 )}
@@ -583,6 +600,47 @@ export function MenuDesignCard({
               disabled={off || !gamesAddon || !gamesKnown}
             />
           </div>
+          {gamesAddon && gamesKnown && games && (
+            <div className='grid gap-2'>
+              <Label>Which games guests see</Label>
+              <div className='grid gap-2 sm:grid-cols-2'>
+                {GAMES.map((game) => (
+                  <div
+                    key={game.id}
+                    className={cn(
+                      'flex items-start gap-3 rounded-lg border p-3',
+                      (off || !hiddenKnown) && 'opacity-60'
+                    )}
+                  >
+                    <Checkbox
+                      id={`menu-game-${game.id}`}
+                      className='mt-0.5'
+                      checked={!hidden.includes(game.id)}
+                      disabled={off || !hiddenKnown}
+                      onCheckedChange={(on) =>
+                        setHidden((was) =>
+                          GAMES.map((g) => g.id).filter((id) =>
+                            id === game.id ? !on : was.includes(id)
+                          )
+                        )
+                      }
+                    />
+                    <Label htmlFor={`menu-game-${game.id}`} className='grid gap-0.5 font-normal'>
+                      <span className='text-sm font-medium'>{game.label}</span>
+                      <span className='text-muted-foreground text-xs'>{game.hint}</span>
+                    </Label>
+                  </div>
+                ))}
+              </div>
+              <p className='text-muted-foreground text-xs'>
+                {!hiddenKnown
+                  ? 'Update the POS to choose which games guests see.'
+                  : shown.length === 0
+                    ? 'No game is ticked, so guests will not see the games.'
+                    : 'Games for two can be played against the phone or by two guests on one phone.'}
+              </p>
+            </div>
+          )}
           <p className='text-muted-foreground text-xs'>
             Your colour and lettering come from{' '}
             <Link
@@ -603,7 +661,8 @@ export function MenuDesignCard({
                     ...stored,
                     menu_layout: layout,
                     menu_theme: theme,
-                    ...(gamesKnown && { games })
+                    ...(gamesKnown && { games }),
+                    ...(hiddenKnown && { hidden_games: hidden })
                   } as TablePage)
                 }
               >
