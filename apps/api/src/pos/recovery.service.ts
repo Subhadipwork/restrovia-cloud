@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -14,9 +15,11 @@ import {
   OWNER_AUTH,
   POS_RECOVERY,
   type PosRecover,
+  type PosRecoverNewOutlet,
   type PosRecoveryTwoFactor,
 } from '@restrovia/shared';
 import { writeAudit } from '../admin/audit.js';
+import { OwnerCustomersService } from '../owner-customers/owner-customers.service.js';
 import { storeCode } from '../common/store-code.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { DB, type Database } from '../db/database.module.js';
@@ -86,10 +89,19 @@ export type RecoveryCafe = {
   }[];
   backups: number;
   latest_backup_at: string | null;
+  /** The person owns it in the owner portal, so a new outlet can share its customers. */
+  owned: boolean;
 };
 
 export type RecoverySignIn =
-  | { status: 'ok'; ticket: string; expires_at: string; cafes: RecoveryCafe[] }
+  | {
+      status: 'ok';
+      ticket: string;
+      expires_at: string;
+      /** The person has an owner account, so this POS can be opened as a new outlet. */
+      owner_account: boolean;
+      cafes: RecoveryCafe[];
+    }
   | { status: '2fa_required'; challenge: string };
 
 const MINUTE = 60_000;
@@ -111,6 +123,7 @@ export class PosRecoveryService {
     private readonly ownerAuth: OwnerAuthService,
     private readonly moves: DeviceMoveService,
     private readonly email: EmailService,
+    private readonly customers: OwnerCustomersService,
   ) {}
 
   async signIn(
@@ -304,6 +317,80 @@ export class PosRecoveryService {
     return answer(result.retired_device_id, result.removed_store_id);
   }
 
+  /**
+   * Keeps the store this POS registered as a new outlet: the person who signed in becomes its
+   * primary owner, and it may share the customer book of one of their cafés.
+   */
+  async newOutlet(device: PosDevice, input: PosRecoverNewOutlet, ctx: RequestContext) {
+    const ticket = this.open<Ticket>(input.ticket, 'ticket');
+    if (!ticket || ticket.deviceId !== device.id || ticket.exp < Date.now()) throw ticketExpired();
+    if (!ticket.ownerId) throw new ForbiddenException({ error: 'owner_account_required' });
+    const ownerId = ticket.ownerId;
+    const shareWith = input.share_customers_with ?? null;
+    if (shareWith && !ticket.storeIds.includes(shareWith)) {
+      throw new NotFoundException({ error: 'store_not_found' });
+    }
+    // Joined one of the person's cafés since signing in: it is not a new outlet any more.
+    if (ticket.storeIds.includes(device.storeId)) {
+      throw new ConflictException({ error: 'already_connected' });
+    }
+    const owner = await this.db.query.owners.findFirst({ where: eq(owners.id, ownerId) });
+    if (!owner || owner.status !== 'active') throw ticketExpired();
+
+    const { store, joined } = await this.db.transaction(async (tx) => {
+      const [store] = await tx
+        .select()
+        .from(stores)
+        .where(eq(stores.id, device.storeId))
+        .for('update');
+      if (!store || store.status === 'deleted') {
+        throw new NotFoundException({ error: 'store_not_found' });
+      }
+      const members = await tx
+        .select({ ownerId: storeMembers.ownerId })
+        .from(storeMembers)
+        .where(eq(storeMembers.storeId, store.id));
+      if (members.some((m) => m.ownerId !== ownerId)) {
+        throw new ConflictException({ error: 'store_has_owner' });
+      }
+      // Asking again after a dropped connection: the person is already its owner.
+      if (members.length > 0) return { store, joined: false };
+      await tx
+        .insert(storeMembers)
+        .values({ storeId: store.id, ownerId, role: 'owner', isPrimary: true });
+      return { store, joined: true };
+    });
+
+    let shared = false;
+    if (shareWith) {
+      try {
+        await this.customers.join(ownerId, [shareWith, store.id]);
+        shared = true;
+      } catch {
+        // Not fatal: the owner can share customers later from the owner portal.
+      }
+    }
+    if (joined) {
+      await writeAudit(this.db, {
+        adminId: null,
+        action: 'store.outlet_opened',
+        targetType: 'store',
+        targetId: store.id,
+        details: {
+          device_id: device.id,
+          via: ticket.via,
+          email: ticket.email,
+          owner_id: ownerId,
+          customers_shared_with: shared ? shareWith : null,
+        },
+        ip: ctx.ip,
+      });
+      await recordEvent(this.db, ownerId, 'owner.outlet_opened', ctx);
+      this.email.queue(recoveryEmails.outletOpened(owner.email, device.deviceName));
+    }
+    return { store_id: store.id, store_code: storeCode(store.id), customers_shared: shared };
+  }
+
   private async challengeFor(
     device: PosDevice,
     owner: OwnerRow,
@@ -334,8 +421,9 @@ export class PosRecoveryService {
     email: string,
   ): Promise<RecoverySignIn> {
     const ids = new Set<string>();
+    const owned = new Set<string>();
     if (owner) {
-      const owned = await this.db
+      const rows = await this.db
         .select({ id: storeMembers.storeId })
         .from(storeMembers)
         .innerJoin(stores, eq(stores.id, storeMembers.storeId))
@@ -346,7 +434,10 @@ export class PosRecoveryService {
             ne(stores.status, 'deleted'),
           ),
         );
-      for (const row of owned) ids.add(row.id);
+      for (const row of rows) {
+        ids.add(row.id);
+        owned.add(row.id);
+      }
     }
     if (via === 'email') for (const id of await this.verifiedStoreIds(email)) ids.add(id);
     ids.delete(device.storeId);
@@ -366,11 +457,12 @@ export class PosRecoveryService {
       status: 'ok',
       ticket: this.seal(ticket),
       expires_at: new Date(exp).toISOString(),
-      cafes: await this.cafes(storeIds),
+      owner_account: owner !== null,
+      cafes: await this.cafes(storeIds, owned),
     };
   }
 
-  private async cafes(storeIds: string[]): Promise<RecoveryCafe[]> {
+  private async cafes(storeIds: string[], owned: Set<string>): Promise<RecoveryCafe[]> {
     if (storeIds.length === 0) return [];
     const [rows, computers, licences, backups] = await Promise.all([
       this.db
@@ -439,6 +531,7 @@ export class PosRecoveryService {
           })),
           backups: backup?.n ?? 0,
           latest_backup_at: iso(backup?.latest ?? null),
+          owned: owned.has(store.id),
         };
       })
       .sort((a, b) => (b.last_seen_at ?? '').localeCompare(a.last_seen_at ?? ''));
@@ -511,6 +604,11 @@ const recoveryEmails = {
       `Use this code to sign in on Restrovia POS and bring your café back: ${code}`,
       `It works for ${POS_RECOVERY.codeMinutes} minutes, once.`,
       'If you didn’t ask for it, you can ignore this email. Nobody can use it without this inbox.',
+    ]),
+  outletOpened: (to: string, computer: string | null) =>
+    message(to, 'A new outlet was added to your Restrovia account', [
+      `Restrovia POS on ${computer || 'a computer'} signed in with your account and is being set up as a new outlet. It shows in your owner portal with the name chosen at setup.`,
+      'If this wasn’t you, contact Restrovia support right away.',
     ]),
   recovered: (to: string, storeName: string, computer: string | null) =>
     message(to, `A computer was connected to ${storeName || 'your café'}`, [

@@ -75,6 +75,8 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'device.reset_binding': 'Reset a POS computer binding',
   'store.merged': 'Merged a store registered twice',
   'store.restored': 'Restored the store',
+  'store.pos_recovered': 'A POS signed in and joined this store',
+  'store.outlet_opened': 'Opened as a new outlet from a POS sign-in',
   'owner.create': 'Added an owner',
   'owner.link_store': 'Linked an owner',
   'owner.unlink_store': 'Removed an owner',

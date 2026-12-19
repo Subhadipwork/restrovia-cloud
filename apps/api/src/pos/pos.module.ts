@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OwnerModule } from '../owner/owner.module.js';
+import { OwnerCustomersService } from '../owner-customers/owner-customers.service.js';
 import { PosAddonsService } from '../addons/pos-addons.service.js';
 import { BackupStorageService } from '../pos-backups/backup-storage.service.js';
 import { PosBackupsController } from '../pos-backups/pos-backups.controller.js';
@@ -62,6 +63,8 @@ import { SupportService } from './support.service.js';
     OwnerAccountService,
     DeviceLinkService,
     PosRecoveryService,
+    // Also in OwnerCustomersModule, which imports this one: a new outlet can join a brand.
+    OwnerCustomersService,
     BackupStorageService,
     PosBackupsService,
     PosCustomersService,

@@ -177,7 +177,10 @@ it has no POS left, and sends `licence.refresh`.
   computer (which it rebinds). Managers can't link. A POS whose store has other owners, or a
   current paid plan, is refused and needs support. Owners can also switch off a computer.
 - **Recovery sign-in.** A reinstalled POS signs in as the café's owner (`/api/pos/recover`) and
-  takes the place of one of the café's computers or joins it as another one.
+  takes the place of one of the café's computers or joins it as another one. An owner can instead
+  keep the POS's own new store as another outlet (`/api/pos/recover/new-outlet`): they become its
+  primary owner, it may share one of their cafés' customer book, and it keeps the trial any new
+  store gets (audited `store.outlet_opened`).
 - **Owner portal 6-digit code.** Linking a café that no one owns yet and that looks like one of the
   person's cafés asks whether it is that café on a new computer; yes runs the merge below into it
   (`StoreMergeService`, audited `store.merged` with `via: pos_code`). Accepting the owner invite

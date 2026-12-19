@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import request from 'supertest';
@@ -477,5 +477,125 @@ describe('owners whose password was set by an admin', () => {
       code: lastCode(owner.email),
     }).expect(200);
     expect(res.body.cafes.map((c: { store_id: string }) => c.store_id)).toEqual([cafe.storeId]);
+  });
+});
+
+describe('new outlet from sign-in', () => {
+  const newOutlet = (pos: Pos, body: Record<string, unknown>) =>
+    posCall(app, pos, 'POST', '/api/pos/recover/new-outlet', body);
+  const membersOf = (storeId: string) =>
+    db.select().from(schema.storeMembers).where(eq(schema.storeMembers.storeId, storeId));
+
+  it('keeps the new store as an outlet of the owner, sharing a café’s customers', async () => {
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    const fresh = await registerPos(app);
+
+    const res = await signIn(fresh, owner.email).expect(200);
+    expect(res.body.owner_account).toBe(true);
+    expect(res.body.cafes[0]).toMatchObject({ store_id: cafe.storeId, owned: true });
+
+    const opened = await newOutlet(fresh, {
+      ticket: res.body.ticket,
+      share_customers_with: cafe.storeId,
+    }).expect(200);
+    expect(opened.body).toMatchObject({ store_id: fresh.storeId, customers_shared: true });
+
+    expect(await membersOf(fresh.storeId)).toMatchObject([
+      { ownerId: owner.id, role: 'owner', isPrimary: true },
+    ]);
+    expect((await deviceOf(fresh.posId))?.storeId).toBe(fresh.storeId);
+    const [outlet, shared] = [await storeOf(fresh.storeId), await storeOf(cafe.storeId)];
+    expect(outlet?.status).not.toBe('deleted');
+    expect(outlet?.brandId).not.toBeNull();
+    expect(outlet?.brandId).toBe(shared?.brandId);
+
+    const audit = await db
+      .select()
+      .from(schema.adminAuditLog)
+      .where(
+        and(
+          eq(schema.adminAuditLog.action, 'store.outlet_opened'),
+          eq(schema.adminAuditLog.targetId, fresh.storeId),
+        ),
+      );
+    expect(audit).toHaveLength(1);
+    const events = await db
+      .select()
+      .from(schema.ownerSecurityEvents)
+      .where(eq(schema.ownerSecurityEvents.ownerId, owner.id));
+    expect(events.map((e) => e.action)).toContain('owner.outlet_opened');
+    expect(outbox.some((m) => m.to === owner.email && /new outlet/.test(m.subject))).toBe(true);
+
+    // Asking again, as after a dropped connection, answers the same outlet once.
+    await newOutlet(fresh, { ticket: res.body.ticket })
+      .expect(200)
+      .expect((r) => expect(r.body.store_id).toBe(fresh.storeId));
+    expect(await membersOf(fresh.storeId)).toHaveLength(1);
+  });
+
+  it('opens the outlet but leaves customers apart when the café’s brand has another owner', async () => {
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    const partner = await registerPos(app);
+    await ownerOf(partner.storeId);
+    const [brand] = await db.insert(schema.brands).values({ name: 'Shared' }).returning();
+    await db
+      .update(schema.stores)
+      .set({ brandId: brand.id })
+      .where(inArray(schema.stores.id, [cafe.storeId, partner.storeId]));
+
+    const fresh = await registerPos(app);
+    const res = await signIn(fresh, owner.email).expect(200);
+    await newOutlet(fresh, { ticket: res.body.ticket, share_customers_with: cafe.storeId })
+      .expect(200)
+      .expect((r) => expect(r.body.customers_shared).toBe(false));
+    expect(await membersOf(fresh.storeId)).toMatchObject([{ ownerId: owner.id, isPrimary: true }]);
+    expect((await storeOf(fresh.storeId))?.brandId).not.toBe(brand.id);
+  });
+
+  it('needs an owner account, its own POS and a store nobody else owns', async () => {
+    const email = `cafe-${randomUUID().slice(0, 8)}@restrovia.test`;
+    const verified = await registerPos(app);
+    await db.update(schema.stores).set({ email }).where(eq(schema.stores.id, verified.storeId));
+    await db
+      .insert(schema.storeEmailVerifications)
+      .values({ storeId: verified.storeId, verifiedAddress: email, verifiedAt: new Date() });
+    const fresh = await registerPos(app);
+    await posCall(app, fresh, 'POST', '/api/pos/recover/email-code', { email }).expect(200);
+    const byEmail = await posCall(app, fresh, 'POST', '/api/pos/recover/email-sign-in', {
+      email,
+      code: lastCode(email),
+    }).expect(200);
+    expect(byEmail.body.owner_account).toBe(false);
+    expect(byEmail.body.cafes[0]).toMatchObject({ store_id: verified.storeId, owned: false });
+    await newOutlet(fresh, { ticket: byEmail.body.ticket })
+      .expect(403)
+      .expect((r) => expect(r.body.error).toBe('owner_account_required'));
+
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    const res = await signIn(fresh, owner.email).expect(200);
+    const thief = await registerPos(app);
+    await newOutlet(thief, { ticket: res.body.ticket }).expect(401);
+    const stranger = await registerPos(app);
+    await newOutlet(fresh, { ticket: res.body.ticket, share_customers_with: stranger.storeId })
+      .expect(404)
+      .expect((r) => expect(r.body.error).toBe('store_not_found'));
+
+    const claimed = await registerPos(app);
+    await ownerOf(claimed.storeId);
+    const late = await signIn(claimed, owner.email).expect(200);
+    await newOutlet(claimed, { ticket: late.body.ticket })
+      .expect(409)
+      .expect((r) => expect(r.body.error).toBe('store_has_owner'));
+
+    // Once this POS joined the café, the same sign-in can't also open it as an outlet.
+    await recover(fresh, { ticket: res.body.ticket, store_id: cafe.storeId }).expect(200);
+    const moved = { ...fresh, storeId: cafe.storeId };
+    await newOutlet(moved, { ticket: res.body.ticket })
+      .expect(409)
+      .expect((r) => expect(r.body.error).toBe('already_connected'));
+    expect(await membersOf(fresh.storeId)).toEqual([]);
   });
 });
