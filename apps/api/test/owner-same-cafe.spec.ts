@@ -320,6 +320,21 @@ describe('the owner invite at sign up', () => {
     expect(stale.body.error).toBe('invite_invalid');
   });
 
+  it('keeps a primary owner who linked the café by code before accepting', async () => {
+    const email = `cafe-${unique()}@example.com`;
+    const pos = await register({ email });
+    const token = tokenFrom(outbox[0]);
+    const { owner, agent } = await signedIn(email);
+    await link(agent, await codeFor(pos)).expect(200);
+    expect(await roleIn(pos.storeId, owner.id)).toEqual({ role: 'owner', primary: true });
+
+    await agent.post('/api/owner/invites/accept').set(CSRF).send({ token }).expect(200);
+    expect(await roleIn(pos.storeId, owner.id)).toEqual({ role: 'owner', primary: true });
+    // A code made with "revoke" unlinks everyone but the primary owner.
+    await posCall(app, pos, 'POST', '/api/pos/pairing-code', { revoke_devices: true }).expect(200);
+    expect(await roleIn(pos.storeId, owner.id)).toEqual({ role: 'owner', primary: true });
+  });
+
   it('needs an email, and stays off the Team page', async () => {
     const pos = await register({ email: '' });
     expect(outbox).toHaveLength(0);
