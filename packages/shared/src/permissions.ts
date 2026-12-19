@@ -58,8 +58,9 @@ export const ADMIN_PERMISSIONS = [
   {
     key: 'stores.devices',
     area: 'stores',
-    label: 'Reset POS computers',
-    description: 'Let a POS check in from a different computer.',
+    label: 'Move POS computers and merge stores',
+    description:
+      'Let a POS check in from a different computer, move it to another store, merge a store registered twice, and restore a removed store.',
     requires: ['stores.view'],
   },
   {

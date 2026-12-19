@@ -10,9 +10,13 @@ import {
   requestContext,
   type OwnerRequest,
 } from '../owner/owner.guard.js';
+import { sameCafeAnswer } from './same-cafe.js';
 import { StoreLinkService } from './store-link.service.js';
 
-const linkSchema = z.object({ code: z.string().regex(/^\d{6}$/, 'code: 6 digits') });
+const linkSchema = z.object({
+  code: z.string().regex(/^\d{6}$/, 'code: 6 digits'),
+  ...sameCafeAnswer,
+});
 
 /** Adds a café with the code from its POS (app.restrovia.in/api/owner/stores/link). */
 @Controller('api/owner/stores')
@@ -29,6 +33,7 @@ export class StoreLinkController {
     @Body(new ZodPipe(linkSchema)) body: z.infer<typeof linkSchema>,
     @Req() req: OwnerRequest,
   ) {
-    return this.links.link(me, body.code, requestContext(req));
+    const { code, ...answer } = body;
+    return this.links.link(me, code, answer, requestContext(req));
   }
 }

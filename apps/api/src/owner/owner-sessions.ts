@@ -32,10 +32,13 @@ export type OwnerSecurityAction =
   | 'owner.removed_from_store'
   | 'owner.invite_accepted'
   | 'owner.store_linked'
+  | 'owner.cafe_moved_in'
   | 'owner.link_failed'
   | 'owner.computer_linked'
   | 'owner.computer_link_failed'
-  | 'owner.computer_retired';
+  | 'owner.computer_retired'
+  | 'owner.pos_recovered'
+  | 'owner.outlet_opened';
 
 export async function recordEvent(
   tx: Tx | Database,

@@ -57,6 +57,8 @@ import {
 import { ValueBarChart } from '@/components/value-bar-chart';
 import { shortDay } from '@/lib/ist-dates';
 import { MoveDeviceDialog, PendingActivationCard } from './store-activation';
+import { DuplicatesCard, MergeIntoButton, RemovedStoreCard } from './store-merge';
+import { RecoveryCodeButton } from './store-recovery-code';
 import { AddonRequestsCard } from './addon-requests';
 import { StoreAddonsCard } from './store-addons';
 import { StoreLocksCard } from './policy-locks';
@@ -336,15 +338,21 @@ export function StoreDetailScreen({ id }: { id: string }) {
             </Badge>
           )}
         </h2>
-        <Link
-          href={`/dashboard/stores/${id}/history`}
-          className={buttonVariants({ variant: 'outline', size: 'sm' })}
-        >
-          History and charts
-        </Link>
+        <div className='flex flex-wrap gap-2'>
+          <RecoveryCodeButton data={data} />
+          <MergeIntoButton data={data} />
+          <Link
+            href={`/dashboard/stores/${id}/history`}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            History and charts
+          </Link>
+        </div>
       </div>
+      <RemovedStoreCard data={data} />
       <StoreAccess data={data} />
       <PendingActivationCard data={data} />
+      <DuplicatesCard data={data} />
       <div className='grid gap-4 lg:grid-cols-3'>
         <Card className='lg:col-span-2'>
           <CardHeader>

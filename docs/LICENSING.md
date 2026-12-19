@@ -165,7 +165,7 @@ be locked.
 
 ## Moving a POS to its store
 
-A POS moves to another store, keeping that store's trial or plan, in two ways. Both use
+A POS moves to another store, keeping that store's trial or plan, in the ways below. All use
 `DeviceMoveService`, which moves the POS and its cloud orders, bills, backups and tickets, switches
 off a POS of the target store (by default the one on the same computer), removes the old store when
 it has no POS left, and sends `licence.refresh`.
@@ -176,9 +176,39 @@ it has no POS left, and sends `licence.refresh`.
   replaces, and confirms. It works for a fresh install, a reinstall, and a backup restored on a new
   computer (which it rebinds). Managers can't link. A POS whose store has other owners, or a
   current paid plan, is refused and needs support. Owners can also switch off a computer.
+- **Recovery sign-in.** A reinstalled POS signs in as the café's owner (`/api/pos/recover`) and
+  takes the place of one of the café's computers or joins it as another one. An owner can instead
+  keep the POS's own new store as another outlet (`/api/pos/recover/new-outlet`): they become its
+  primary owner, it may share one of their cafés' customer book, and it keeps the trial any new
+  store gets (audited `store.outlet_opened`).
+- **Recovery code from support.** For an owner with no owner-portal password and no confirmed café
+  email: **Recovery code** on the admin store page (permission `stores.devices`, audited
+  `store.recovery_code_created`) makes `RV-XXXX-XXXX`, shown once with a ready WhatsApp message.
+  It works once, for 24 hours, for that café only, and a new code stops the last one. The POS
+  trades it at `/api/pos/recover/support-code` for a sign-in that lists only that café; it can
+  replace or add a computer but not open a new outlet (`via: support_code`).
+- **Owner portal 6-digit code.** Linking a café that no one owns yet and that looks like one of the
+  person's cafés asks whether it is that café on a new computer; yes runs the merge below into it
+  (`StoreMergeService`, audited `store.merged` with `via: pos_code`). Accepting the owner invite
+  the POS sent at sign up asks the same (`via: invite`).
 - **Admin Move to existing store.** On the store page (permission `stores.devices`); the pending
   card offers the store that had this computer before. **Start 30-day trial** instead activates a
   pending store, for a computer that changed hands.
+- **Admin Merge into.** For one café registered as two stores (`AdminStoreMergeService` over
+  `StoreMergeService`, permission `stores.devices`). The stores list flags a live store as a **Possible duplicate** when another
+  live store has the same email, the same phone (last 10 digits), the same name and address, or
+  the same name and an owner in common; the store page compares them and suggests the one to keep
+  (a paid plan, else a trial, else the oldest). Merging moves every POS of the other store, each
+  replacing the kept store's POS on the same computer or, when the plan is full, its
+  longest-offline POS. It refuses when all are online, and when the kept store already has more
+  computers than its plan allows. Switched-off POS and their records move too, then customers
+  (relinked into the kept store's brand; those the kept store already has from the same POS
+  database stay, and that POS sends them again after its move) and owners and managers, as
+  non-primary members. The merged store is marked deleted with `merged_into_store_id`; its licence,
+  add-ons, cloud menu and Table QR stay on it, and the customers left on it no longer count in
+  customer profile totals. **Restore store** makes a removed or merged store live again and counts
+  its customers again; moved computers stay where they are. Both are audited (`store.merged`,
+  `store.restored`).
 
 Cloud orders are unique per store, computer and POS order id, because a fresh install restarts its
 order ids.

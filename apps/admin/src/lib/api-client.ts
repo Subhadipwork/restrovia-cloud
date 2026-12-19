@@ -75,6 +75,7 @@ export function errorMessage(err: unknown): string {
     cannot_change_own_status: 'You can’t disable your own account.',
     owner_not_found: 'That owner account no longer exists.',
     store_not_found: 'That store no longer exists.',
+    store_not_deleted: 'This store is already live.',
     device_not_found: 'That POS is no longer in this store.',
     device_revoked: 'That POS was switched off, so it can’t be moved.',
     retire_device_not_found: 'The POS to switch off is no longer in that store.',

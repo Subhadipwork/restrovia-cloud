@@ -78,6 +78,17 @@ export const ownerEmails = {
       ],
       { url, label: 'Accept the invite' },
     ),
+  ownerInvite: (to: string, storeName: string, url: string) =>
+    message(
+      to,
+      `Set up your owner account for ${storeName}`,
+      [
+        `${storeName} was set up on Restrovia POS with this email address. Set up your owner account to see the café’s sales and orders online, and to get the café back if its computer is ever replaced.`,
+        'Open the link below. It works for 7 days and only once.',
+        'If you didn’t set up Restrovia POS, you can ignore this email.',
+      ],
+      { url, label: 'Set up my owner account' },
+    ),
   managerRemoved: (to: string, storeName: string) =>
     message(to, `You no longer have access to ${storeName}`, [
       `An owner of ${storeName} removed you from the café on Restrovia, so you no longer see its sales and orders.`,

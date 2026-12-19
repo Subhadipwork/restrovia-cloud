@@ -99,17 +99,7 @@ export class OwnerAuthService {
   }
 
   async login(email: string, password: string, ctx: RequestContext): Promise<LoginResult> {
-    const owner = await this.db.query.owners.findFirst({ where: eq(owners.email, email) });
-    // A locked account answers like a wrong password, so guessing can't continue during the lock.
-    // An invited owner who hasn't chosen a password yet can't sign in either.
-    if (!owner || !owner.passwordHash || owner.status !== 'active' || isLocked(owner)) {
-      await this.crypto.verifyPassword(await this.dummyHash, password);
-      throw invalidCredentials();
-    }
-    if (!(await this.crypto.verifyPassword(owner.passwordHash, password))) {
-      await this.recordFailure(owner, ctx);
-      throw invalidCredentials();
-    }
+    const owner = await this.checkPassword(email, password, ctx);
     if (owner.totpSecretEnc) {
       const challenge: Challenge = {
         ownerId: owner.id,
@@ -124,6 +114,47 @@ export class OwnerAuthService {
     }
     const token = await this.db.transaction((tx) => this.signedIn(tx, owner, ctx));
     return { status: 'ok', owner: toPublic(owner), token };
+  }
+
+  /**
+   * The password check of sign-in, with its lockout and failure count, without starting a session.
+   * Recovering a café on a reinstalled POS uses it too.
+   */
+  async checkPassword(email: string, password: string, ctx: RequestContext): Promise<OwnerRow> {
+    const owner = await this.db.query.owners.findFirst({ where: eq(owners.email, email) });
+    // A locked account answers like a wrong password, so guessing can't continue during the lock.
+    // An invited owner who hasn't chosen a password yet can't sign in either.
+    if (!owner || !owner.passwordHash || owner.status !== 'active' || isLocked(owner)) {
+      await this.crypto.verifyPassword(await this.dummyHash, password);
+      throw invalidCredentials();
+    }
+    if (!(await this.crypto.verifyPassword(owner.passwordHash, password))) {
+      await this.recordFailure(owner, ctx);
+      throw invalidCredentials();
+    }
+    return owner;
+  }
+
+  /**
+   * Uses up a two-factor or recovery code outside sign-in (POS recovery). A wrong code counts
+   * towards the lockout, as at sign-in.
+   */
+  async checkSecondFactor(owner: OwnerRow, factor: SecondFactor, ctx: RequestContext) {
+    if (isLocked(owner)) return false;
+    const kind = await this.db.transaction(async (tx) => {
+      const used = await this.twoFactor.consume(tx, owner, factor);
+      if (used === 'recovery') await recordEvent(tx, owner.id, 'owner.recovery_code_used', ctx);
+      return used;
+    });
+    if (!kind) {
+      await this.recordFailure(owner, ctx);
+      return false;
+    }
+    if (kind === 'recovery') {
+      const left = await this.twoFactor.recoveryCodesLeft(owner.id);
+      this.email.queue(ownerEmails.recoveryCodeUsed(owner.email, left));
+    }
+    return true;
   }
 
   /**

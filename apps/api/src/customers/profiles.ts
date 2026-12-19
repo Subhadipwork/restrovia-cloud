@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/database.module.js';
 import { brands, customerProfiles, storeCustomers, stores } from '../db/schema/index.js';
 
@@ -41,7 +41,10 @@ export async function newLoneProfile(tx: Tx, brandId: string): Promise<string> {
   return profile.id;
 }
 
-/** Rebuilds the totals of these profiles from their store customers. */
+/**
+ * Rebuilds the totals of these profiles from their store customers. Customers left on a merged
+ * store are skipped: the store it went into has them from the same POS.
+ */
 export async function recomputeProfiles(tx: Db, profileIds: string[]): Promise<void> {
   if (profileIds.length === 0) return;
   const ids = sql.join(
@@ -75,7 +78,7 @@ export async function recomputeProfiles(tx: Db, profileIds: string[]): Promise<v
           max(sc.last_visit_at) as last_visit
         from store_customers sc
         join stores st on st.id = sc.store_id
-        where sc.profile_id = p2.id
+        where sc.profile_id = p2.id and st.merged_into_store_id is null
       ) x on true
       where p2.id in (${ids})
     ) a
@@ -89,20 +92,92 @@ export async function recomputeProfiles(tx: Db, profileIds: string[]): Promise<v
  * they were decisions about the old brand. Recomputes every profile touched.
  */
 export async function relinkStore(tx: Tx, storeId: string, brandId: string): Promise<void> {
-  const before = await tx
-    .selectDistinct({ id: storeCustomers.profileId })
-    .from(storeCustomers)
-    .where(eq(storeCustomers.storeId, storeId));
+  await recomputeProfiles(tx, await relinkCustomers(tx, sql`sc.store_id = ${storeId}`, brandId));
+}
+
+/** The customers of `from` a merge into `to` moves: all but those `to` has from the same POS. */
+const toMove = (from: string, to: string) => sql`sc.store_id = ${from} and not exists (
+  select 1 from store_customers t
+  where t.store_id = ${to} and t.source_db_id = sc.source_db_id
+    and t.pos_customer_id = sc.pos_customer_id)`;
+
+/** How many customers of `from` a merge into `to` would move, and how many would stay. */
+export async function customersToMove(
+  tx: Db,
+  from: string,
+  to: string,
+): Promise<{ moving: number; staying: number }> {
+  const {
+    rows: [counts],
+  } = await tx.execute<{ total: number; moving: number }>(sql`
+    select count(*)::int as total, (count(*) filter (where ${toMove(from, to)}))::int as moving
+    from store_customers sc where sc.store_id = ${from}
+  `);
+  return { moving: counts.moving, staying: counts.total - counts.moving };
+}
+
+/**
+ * For a store merge: moves the customers of `from` to `to`, into the brand of `to` as
+ * `relinkStore` does. A customer `to` already has from the same POS database stays where it is:
+ * that POS sends every customer again once it has moved.
+ */
+export async function moveStoreCustomers(
+  tx: Tx,
+  from: string,
+  to: string,
+): Promise<{ moved: number; stayed: number }> {
+  const { moving, staying } = await customersToMove(tx, from, to);
+  if (moving > 0) {
+    const scope = toMove(from, to);
+    const [source] = await tx
+      .select({ brandId: stores.brandId })
+      .from(stores)
+      .where(eq(stores.id, from));
+    const brandId = await ensureBrand(tx, to);
+    const touched =
+      source?.brandId === brandId
+        ? await profilesOf(tx, scope)
+        : await relinkCustomers(tx, scope, brandId);
+    await tx.execute(sql`update store_customers sc set store_id = ${to} where ${scope}`);
+    await recomputeProfiles(tx, touched);
+  }
+  await tx.execute(sql`
+    update customer_sync_sources s set store_id = ${to}
+    where s.store_id = ${from} and not exists (
+      select 1 from customer_sync_sources t
+      where t.store_id = ${to} and t.source_db_id = s.source_db_id)
+  `);
+  return { moved: moving, stayed: staying };
+}
+
+/** Rebuilds the profiles of a store's customers, after it is merged or restored. */
+export async function recountStoreCustomers(tx: Tx, storeId: string): Promise<void> {
+  await recomputeProfiles(tx, await profilesOf(tx, sql`sc.store_id = ${storeId}`));
+}
+
+async function profilesOf(tx: Tx, scope: SQL): Promise<string[]> {
+  const { rows } = await tx.execute<{ id: string }>(
+    sql`select distinct sc.profile_id as id from store_customers sc where ${scope}`,
+  );
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Links the store customers `scope` picks (a condition on `sc`) to profiles of `brandId`, and
+ * returns every profile they were or are now linked to.
+ */
+async function relinkCustomers(tx: Tx, scope: SQL, brandId: string): Promise<string[]> {
+  const before = await profilesOf(tx, scope);
   await tx.execute(sql`
     insert into customer_profiles (brand_id, phone_e164)
-    select distinct ${brandId}::uuid, phone_e164 from store_customers
-    where store_id = ${storeId} and phone_e164 is not null
+    select distinct ${brandId}::uuid, sc.phone_e164 from store_customers sc
+    where ${scope} and sc.phone_e164 is not null
     on conflict (brand_id, phone_e164) where phone_e164 is not null do nothing
   `);
   await tx.execute(sql`
     update store_customers sc set profile_id = p.id, profile_locked = false
     from customer_profiles p
-    where sc.store_id = ${storeId} and sc.phone_e164 is not null
+    where ${scope} and sc.phone_e164 is not null
       and p.brand_id = ${brandId} and p.phone_e164 = sc.phone_e164
   `);
   // A customer without a phone has a profile of its own; the profile moves with it.
@@ -110,7 +185,7 @@ export async function relinkStore(tx: Tx, storeId: string, brandId: string): Pro
     select sc.id, sc.profile_id,
       (select count(*) from store_customers o where o.profile_id = sc.profile_id) > 1 as shared
     from store_customers sc
-    where sc.store_id = ${storeId} and sc.phone_e164 is null
+    where ${scope} and sc.phone_e164 is null
   `);
   for (const row of lone.rows) {
     if (row.shared) {
@@ -130,12 +205,5 @@ export async function relinkStore(tx: Tx, storeId: string, brandId: string): Pro
         .where(eq(storeCustomers.id, row.id));
     }
   }
-  const after = await tx
-    .selectDistinct({ id: storeCustomers.profileId })
-    .from(storeCustomers)
-    .where(eq(storeCustomers.storeId, storeId));
-  await recomputeProfiles(
-    tx,
-    [...before, ...after].map((r) => r.id),
-  );
+  return [...before, ...(await profilesOf(tx, scope))];
 }

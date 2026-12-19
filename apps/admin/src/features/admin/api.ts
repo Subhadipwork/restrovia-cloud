@@ -30,6 +30,8 @@ export type StoreRow = {
   licence_status: string | null;
   licence_ends_at: string | null;
   online: boolean;
+  /** A live store that looks like another live store (same email, phone, or name and place). */
+  possible_duplicate: boolean;
 };
 
 export type StoreDetail = {
@@ -49,9 +51,12 @@ export type StoreDetail = {
     businessDayStart: string;
     createdAt: string;
     updatedAt: string;
+    deletedAt: string | null;
   };
   /** For a pending store: the store that had this computer before. */
   suggested_store: { id: string; name: string; phone: string | null } | null;
+  /** For a store merged into another: that store. */
+  merged_into: { id: string; name: string } | null;
   devices: {
     id: string;
     device_name: string | null;
@@ -580,6 +585,7 @@ export const useStores = (q: {
   status?: string;
   licence?: string;
   activation?: string;
+  duplicates?: 'true';
   page: number;
   per_page: number;
 }) =>
@@ -664,6 +670,97 @@ export function useMoveDevice(storeId: string) {
       void qc.invalidateQueries({ queryKey: ['store', r.store_id] });
       void qc.invalidateQueries({ queryKey: ['stores'] });
     }
+  });
+}
+
+/** A store beside the stores that look like the same café, for the duplicates comparison. */
+export type ComparedStore = {
+  id: string;
+  name: string;
+  status: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  computers: number;
+  orders: number;
+  backups: number;
+  licence_status: string | null;
+  plan_name: string | null;
+  owners: string[];
+};
+
+/** The store first, then its possible duplicates; `keep_id` is the one suggested to keep. */
+export const useStoreDuplicates = (id: string) =>
+  useQuery({
+    queryKey: ['store-duplicates', id],
+    queryFn: () =>
+      adminApi<{ stores: ComparedStore[]; keep_id: string | null }>(`/stores/${id}/duplicates`)
+  });
+
+type MergeDevice = {
+  id: string;
+  device_name: string | null;
+  platform: string | null;
+  last_seen_at: string | null;
+};
+
+export type MergePreview = {
+  source: { id: string; name: string };
+  target: { id: string; name: string };
+  /** Each working POS that moves, with the kept store's POS it switches off, if any. */
+  devices: (MergeDevice & { replaces: MergeDevice | null })[];
+  retired_devices: number;
+  orders: number;
+  backups: number;
+  customers: { moving: number; already_there: number };
+  members: { email: string; role: string }[];
+  /** Left on the merged store: the moved POS sends its menu and Table QR again. */
+  stays: { menu_items: number | null; table_qr: boolean; addons: string[]; licence: string | null };
+};
+
+export const useMergePreview = (storeId: string, targetId: string | null) =>
+  useQuery({
+    queryKey: ['merge-preview', storeId, targetId],
+    queryFn: () =>
+      adminApi<MergePreview>(`/stores/${storeId}/merge-preview`, {
+        query: { target_store_id: targetId! }
+      }),
+    enabled: !!targetId,
+    retry: false
+  });
+
+/** Merges this store into the target; it is marked deleted and can be restored. */
+export function useMergeStore(storeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (targetId: string) =>
+      adminApi<MergePreview>(`/stores/${storeId}/merge`, {
+        method: 'POST',
+        body: { target_store_id: targetId }
+      }),
+    onSuccess: () => void qc.invalidateQueries()
+  });
+}
+
+/** Makes a removed or merged store live again; computers that moved stay where they are. */
+export function useRestoreStore(storeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      adminApi<{ status: string }>(`/stores/${storeId}/restore`, { method: 'POST' }),
+    onSuccess: () => void qc.invalidateQueries()
+  });
+}
+
+/** One-time code for an owner who can't sign in on a reinstalled POS; shown once, 24 hours. */
+export function useCreateRecoveryCode(storeId: string) {
+  return useMutation({
+    mutationFn: () =>
+      adminApi<{ code: string; expires_at: string }>(`/stores/${storeId}/recovery-code`, {
+        method: 'POST'
+      })
   });
 }
 

@@ -147,6 +147,51 @@ export const deviceLinkCodes = pgTable(
   ],
 );
 
+/** Codes emailed to sign in on a reinstalled POS and move it back into its café. */
+export const posRecoveryCodes = pgTable(
+  'pos_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => posDevices.id, { onDelete: 'cascade' }),
+    email: citext('email').notNull(),
+    codeHash: bytea('code_hash').notNull(),
+    attempts: smallint('attempts').notNull().default(0),
+    expiresAt: tstz('expires_at').notNull(),
+    usedAt: tstz('used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('pos_recovery_codes_device_idx').on(t.deviceId, t.createdAt),
+    index('pos_recovery_codes_email_idx').on(t.email, t.createdAt),
+  ],
+);
+
+/**
+ * One-time codes Restrovia support gives a café's owner who has no owner password and no
+ * confirmed café email, to sign in on a reinstalled POS. Only the code's hash is kept.
+ */
+export const storeRecoveryCodes = pgTable(
+  'store_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    storeId: uuid('store_id')
+      .notNull()
+      .references(() => stores.id, { onDelete: 'cascade' }),
+    codeHash: bytea('code_hash').notNull(),
+    createdByAdmin: uuid('created_by_admin').references(() => admins.id, { onDelete: 'set null' }),
+    expiresAt: tstz('expires_at').notNull(),
+    usedAt: tstz('used_at'),
+    usedByDevice: uuid('used_by_device').references(() => posDevices.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('store_recovery_codes_hash_key').on(t.codeHash),
+    index('store_recovery_codes_store_idx').on(t.storeId, t.createdAt),
+  ],
+);
+
 export const ownerInvites = pgTable(
   'owner_invites',
   {
@@ -157,9 +202,8 @@ export const ownerInvites = pgTable(
     email: citext('email').notNull(),
     phoneE164: text('phone_e164'),
     role: text('role').notNull().default('manager'),
-    invitedBy: uuid('invited_by')
-      .notNull()
-      .references(() => owners.id, { onDelete: 'cascade' }),
+    /** Null for the owner invite a café's POS sends at sign up. */
+    invitedBy: uuid('invited_by').references(() => owners.id, { onDelete: 'cascade' }),
     tokenHash: bytea('token_hash').notNull(),
     expiresAt: tstz('expires_at').notNull(),
     acceptedAt: tstz('accepted_at'),

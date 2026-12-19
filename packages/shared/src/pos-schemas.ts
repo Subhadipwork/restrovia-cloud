@@ -3,7 +3,7 @@
  * Schemas accept unknown extra fields so newer POS versions keep working.
  */
 import { z } from 'zod';
-import { BACKUP_DESTINATIONS } from './constants.js';
+import { BACKUP_DESTINATIONS, POS_RECOVERY_MODES } from './constants.js';
 
 /** The café's details, sent at registration and, when they change, in the heartbeat. */
 export const posBusinessSchema = z.looseObject({
@@ -114,6 +114,61 @@ export const posLinkCodeRequestSchema = z.object({
   machine_id_hash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export type PosLinkCodeRequest = z.infer<typeof posLinkCodeRequestSchema>;
+
+const recoveryEmail = z.email().trim().toLowerCase().max(255);
+
+/** Recovering a café on a reinstalled POS: the owner's portal email and password. */
+export const posRecoverySignInSchema = z.object({
+  email: recoveryEmail,
+  password: z.string().min(1).max(128),
+});
+export type PosRecoverySignIn = z.infer<typeof posRecoverySignInSchema>;
+
+/** Asks for a code emailed to an owner's address or a café's confirmed address. */
+export const posRecoveryEmailCodeSchema = z.object({ email: recoveryEmail });
+export type PosRecoveryEmailCode = z.infer<typeof posRecoveryEmailCodeSchema>;
+
+export const posRecoveryEmailSignInSchema = z.object({
+  email: recoveryEmail,
+  code: z.string().regex(/^\d{6}$/),
+});
+export type PosRecoveryEmailSignIn = z.infer<typeof posRecoveryEmailSignInSchema>;
+
+/** A one-time code from Restrovia support, `RV-XXXX-XXXX`; spaces, dashes and case are ignored. */
+export const posRecoverySupportCodeSchema = z.object({ code: z.string().trim().min(8).max(24) });
+export type PosRecoverySupportCode = z.infer<typeof posRecoverySupportCodeSchema>;
+
+/** The second step for an owner with two-step sign-in: an app code or a recovery code. */
+export const posRecoveryTwoFactorSchema = z
+  .object({
+    challenge: z.string().min(1).max(4000),
+    code: z
+      .string()
+      .regex(/^\d{6}$/)
+      .optional(),
+    recovery_code: z.string().trim().min(8).max(20).optional(),
+  })
+  .refine((v) => !v.code !== !v.recovery_code, 'send either code or recovery_code');
+export type PosRecoveryTwoFactor = z.infer<typeof posRecoveryTwoFactorSchema>;
+
+/** Moves this POS into the café the sign-in chose. */
+export const posRecoverSchema = z.object({
+  ticket: z.string().min(1).max(8000),
+  store_id: z.uuid(),
+  mode: z.enum(POS_RECOVERY_MODES),
+  /** With `replace`: the computer to switch off. Needed only when the café has more than one. */
+  replace_device_id: z.uuid().nullish(),
+  machine_id_hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type PosRecover = z.infer<typeof posRecoverSchema>;
+
+/** Keeps this POS's own new store as another outlet of the owner who signed in. */
+export const posRecoverNewOutletSchema = z.object({
+  ticket: z.string().min(1).max(8000),
+  /** One of the owner's cafés whose customer book the new outlet shares. */
+  share_customers_with: z.uuid().nullish(),
+});
+export type PosRecoverNewOutlet = z.infer<typeof posRecoverNewOutletSchema>;
 
 const menuRow = z.record(z.string(), z.unknown());
 

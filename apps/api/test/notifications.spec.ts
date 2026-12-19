@@ -51,6 +51,17 @@ afterAll(async () => {
   await pool?.end();
 });
 
+/** A registered café; registration also emails its owner invite, which these tests ignore. */
+async function newCafe() {
+  const pos = await registerPos(app);
+  outbox.splice(
+    0,
+    outbox.length,
+    ...outbox.filter((m) => !m.subject.startsWith('Set up your owner account')),
+  );
+  return pos;
+}
+
 beforeEach(() => {
   outbox.length = 0;
 });
@@ -135,7 +146,7 @@ const endLicence = (storeId: string) =>
 
 describe('alert switches', () => {
   it('start with offline alerts on, and save what the owner picks', async () => {
-    const pos = await registerPos(app);
+    const pos = await newCafe();
     const owner = await memberOf(pos.storeId, { verified: false });
     const agent = await signIn(owner.email);
 
@@ -168,7 +179,7 @@ describe('alert switches', () => {
   });
 
   it('turns one kind off from the link in an email, without signing in', async () => {
-    const pos = await registerPos(app);
+    const pos = await newCafe();
     const owner = await memberOf(pos.storeId);
     await wants(owner.id, { summary: true, offline: true });
     const link = app.get(NotificationPrefsService).turnOffUrl(owner.id, 'daily_summary');
@@ -193,7 +204,7 @@ describe('alert switches', () => {
 
 describe('daily summary', () => {
   async function storeWithMonday() {
-    const pos = await registerPos(app);
+    const pos = await newCafe();
     await sendOrders(pos, [
       orderSnapshot(1, { createdAt: ist(MONDAY, '12:00'), total: 315 }),
       orderSnapshot(2, { createdAt: ist(MONDAY, '13:00'), total: 500, type: 'takeaway' }),
@@ -254,7 +265,7 @@ describe('daily summary', () => {
     at(ist('2026-10-20', '00:35'));
     const late = await storeWithMonday();
     await wants((await memberOf(late.storeId)).id, { summary: true });
-    const empty = await registerPos(app);
+    const empty = await newCafe();
     await wants((await memberOf(empty.storeId)).id, { summary: true });
     const ended = await storeWithMonday();
     await wants((await memberOf(ended.storeId)).id, { summary: true });
@@ -301,7 +312,7 @@ describe('daily summary', () => {
       subject: 'Sample: Blue Door Café: ₹815 on Mon, 19 Oct',
     });
 
-    const empty = await registerPos(app);
+    const empty = await newCafe();
     const other = await signIn((await memberOf(empty.storeId)).email);
     await other
       .post('/api/owner/me/notification-prefs/sample')
@@ -314,7 +325,7 @@ describe('daily summary', () => {
 describe('store-offline alert', () => {
   /** A café that sold from 12:00 to 14:00 on each of the two Mondays before 19 October. */
   async function storeSellingAtLunch() {
-    const pos = await registerPos(app);
+    const pos = await newCafe();
     let id = 1;
     const snapshots = [];
     for (const day of ['2026-10-12', '2026-10-05']) {
