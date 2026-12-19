@@ -9,6 +9,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   CURRENT_SUBSCRIPTION_STATUSES,
@@ -31,6 +32,7 @@ import {
   posRecoveryCodes,
   storeEmailVerifications,
   storeMembers,
+  storeRecoveryCodes,
   stores,
   subscriptions,
 } from '../db/schema/index.js';
@@ -46,9 +48,13 @@ import {
 import { DeviceMoveService } from './device-move.service.js';
 import { deviceLastSeen, isOnline } from './device-status.js';
 import type { PosDevice } from './pos-auth.guard.js';
+import { isUniqueViolation } from './register.service.js';
 
-/** How the person proved who they are: an owner-portal password, or a code sent to an email. */
-type Proof = 'password' | 'email';
+/**
+ * How the person proved who they are: an owner-portal password, a code sent to an email, or a
+ * one-time code Restrovia support gave them for one café.
+ */
+type Proof = 'password' | 'email' | 'support_code';
 
 /** The café list a sign-in answers; only the POS that signed in can use it. */
 type Ticket = {
@@ -56,7 +62,7 @@ type Ticket = {
   deviceId: string;
   ownerId: string | null;
   via: Proof;
-  email: string;
+  email: string | null;
   storeIds: string[];
   exp: number;
 };
@@ -109,6 +115,16 @@ const invalidCode = () => new UnauthorizedException({ error: 'invalid_code' });
 const ticketExpired = () => new UnauthorizedException({ error: 'ticket_expired' });
 const challengeExpired = () => new UnauthorizedException({ error: 'challenge_expired' });
 const passwordChangeRequired = () => new ForbiddenException({ error: 'password_change_required' });
+
+/** No 0/O or 1/I/L: support reads these codes out over the phone or WhatsApp. */
+const SUPPORT_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+/** `rv-ab2c 3def` and `AB2C3DEF` are the same code; anything not 8 code characters is none. */
+export function normalizeSupportCode(input: string): string | null {
+  let key = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (key.length === 10 && key.startsWith('RV')) key = key.slice(2);
+  return key.length === 8 && [...key].every((c) => SUPPORT_CODE_ALPHABET.includes(c)) ? key : null;
+}
 
 /**
  * Sign-in on a POS that was installed again (formatted computer, deleted data folder, new PC):
@@ -242,6 +258,88 @@ export class PosRecoveryService {
     const factor = input.code ? { code: input.code } : { recovery_code: input.recovery_code };
     if (!(await this.ownerAuth.checkSecondFactor(owner, factor, ctx))) throw invalidCode();
     return this.ticketFor(device, owner, challenge.via, challenge.email);
+  }
+
+  /**
+   * Makes a one-time code for a café whose owner can't sign in any other way (no owner-portal
+   * password, no confirmed café email). A new code stops the café's earlier unused ones.
+   */
+  async createSupportCode(storeId: string, adminId: string, ip: string | null) {
+    const store = await this.db.query.stores.findFirst({ where: eq(stores.id, storeId) });
+    if (!store || store.status === 'deleted') {
+      throw new NotFoundException({ error: 'store_not_found' });
+    }
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + POS_RECOVERY.supportCodeHours * 60 * MINUTE);
+    for (let attempt = 0; ; attempt++) {
+      const key = Array.from(
+        { length: 8 },
+        () => SUPPORT_CODE_ALPHABET[randomInt(SUPPORT_CODE_ALPHABET.length)],
+      ).join('');
+      try {
+        await this.db.transaction(async (tx) => {
+          await tx
+            .update(storeRecoveryCodes)
+            .set({ expiresAt: now })
+            .where(
+              and(
+                eq(storeRecoveryCodes.storeId, store.id),
+                isNull(storeRecoveryCodes.usedAt),
+                gt(storeRecoveryCodes.expiresAt, now),
+              ),
+            );
+          await tx.insert(storeRecoveryCodes).values({
+            storeId: store.id,
+            codeHash: this.supportCodeHash(key),
+            createdByAdmin: adminId,
+            expiresAt,
+          });
+          await writeAudit(tx, {
+            adminId,
+            action: 'store.recovery_code_created',
+            targetType: 'store',
+            targetId: store.id,
+            details: { expires_at: expiresAt.toISOString() },
+            ip,
+          });
+        });
+      } catch (err) {
+        if (isUniqueViolation(err) && attempt < 3) continue;
+        throw err;
+      }
+      return {
+        code: `RV-${key.slice(0, 4)}-${key.slice(4)}`,
+        expires_at: expiresAt.toISOString(),
+      };
+    }
+  }
+
+  /** Trades a code from support for its café; it works once, on the first POS that sends it. */
+  async supportCodeSignIn(device: PosDevice, code: string): Promise<RecoverySignIn> {
+    const key = normalizeSupportCode(code);
+    if (!key) throw invalidCode();
+    const now = new Date();
+    const [pending] = await this.db
+      .select({ id: storeRecoveryCodes.id, storeId: storeRecoveryCodes.storeId })
+      .from(storeRecoveryCodes)
+      .innerJoin(stores, eq(stores.id, storeRecoveryCodes.storeId))
+      .where(
+        and(
+          eq(storeRecoveryCodes.codeHash, this.supportCodeHash(key)),
+          isNull(storeRecoveryCodes.usedAt),
+          gt(storeRecoveryCodes.expiresAt, now),
+          ne(stores.status, 'deleted'),
+        ),
+      )
+      .limit(1);
+    if (!pending) throw invalidCode();
+    const used = await this.db
+      .update(storeRecoveryCodes)
+      .set({ usedAt: now, usedByDevice: device.id })
+      .where(and(eq(storeRecoveryCodes.id, pending.id), isNull(storeRecoveryCodes.usedAt)))
+      .returning({ id: storeRecoveryCodes.id });
+    if (used.length === 0) throw invalidCode();
+    return this.ticketFor(device, null, 'support_code', null, [pending.storeId]);
   }
 
   async recover(device: PosDevice, input: PosRecover, ctx: RequestContext) {
@@ -411,16 +509,17 @@ export class PosRecoveryService {
   }
 
   /**
-   * The cafés the person may recover: those they own in the owner portal and, when they proved
-   * the address by email, those whose confirmed email it is. Never this POS's own new store.
+   * The cafés the person may recover: those they own in the owner portal, those whose confirmed
+   * email they proved, and the café a support code is for. Never this POS's own new store.
    */
   private async ticketFor(
     device: PosDevice,
     owner: OwnerRow | null,
     via: Proof,
-    email: string,
+    email: string | null,
+    codeStoreIds: string[] = [],
   ): Promise<RecoverySignIn> {
-    const ids = new Set<string>();
+    const ids = new Set<string>(codeStoreIds);
     const owned = new Set<string>();
     if (owner) {
       const rows = await this.db
@@ -439,7 +538,9 @@ export class PosRecoveryService {
         owned.add(row.id);
       }
     }
-    if (via === 'email') for (const id of await this.verifiedStoreIds(email)) ids.add(id);
+    if (via === 'email' && email) {
+      for (const id of await this.verifiedStoreIds(email)) ids.add(id);
+    }
     ids.delete(device.storeId);
 
     const storeIds = [...ids];
@@ -561,7 +662,7 @@ export class PosRecoveryService {
   }
 
   /** The café's owners and the address that signed in, told a computer joined the café. */
-  private async ownerEmails(storeId: string, signedInWith: string): Promise<string[]> {
+  private async ownerEmails(storeId: string, signedInWith: string | null): Promise<string[]> {
     const rows = await this.db
       .select({ email: owners.email })
       .from(storeMembers)
@@ -574,12 +675,18 @@ export class PosRecoveryService {
         ),
       );
     const all = new Map<string, string>();
-    for (const to of [signedInWith, ...rows.map((r) => r.email)]) all.set(to.toLowerCase(), to);
+    for (const to of [signedInWith, ...rows.map((r) => r.email)]) {
+      if (to) all.set(to.toLowerCase(), to);
+    }
     return [...all.values()];
   }
 
   private codeHash(email: string, code: string): Buffer {
     return this.crypto.sha256(`pos-recovery:${email.toLowerCase()}:${code}`);
+  }
+
+  private supportCodeHash(key: string): Buffer {
+    return this.crypto.sha256(`store-recovery:${key}`);
   }
 
   /** Recovery tokens sit under their own key, so an owner-portal challenge is never accepted. */

@@ -77,6 +77,7 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'store.restored': 'Restored the store',
   'store.pos_recovered': 'A POS signed in and joined this store',
   'store.outlet_opened': 'Opened as a new outlet from a POS sign-in',
+  'store.recovery_code_created': 'Recovery code made for the owner',
   'owner.create': 'Added an owner',
   'owner.link_store': 'Linked an owner',
   'owner.unlink_store': 'Removed an owner',

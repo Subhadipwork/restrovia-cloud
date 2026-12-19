@@ -337,6 +337,13 @@
       "when": 1797677013247,
       "tag": "0047_owner_invites_from_pos",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797685183856,
+      "tag": "0048_store_recovery_codes",
+      "breakpoints": true
     }
   ]
 }

@@ -81,6 +81,7 @@ import { SupportService } from './support.service.js';
     StoreMergeService,
     DeviceLinkService,
     PosBackupsService,
+    PosRecoveryService,
   ],
 })
 export class PosModule {}

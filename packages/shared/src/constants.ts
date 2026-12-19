@@ -56,6 +56,8 @@ export const POS_RECOVERY = {
   codesPerHour: 5,
   /** How long the café list a sign-in answers can be used to recover. */
   ticketMinutes: 15,
+  /** How long a code from Restrovia support (`RV-XXXX-XXXX`) works; it works once. */
+  supportCodeHours: 24,
 } as const;
 
 /** `replace` switches off one of the café's computers; `add` runs this one next to them. */

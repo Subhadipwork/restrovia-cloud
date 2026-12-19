@@ -6,12 +6,14 @@ import {
   posRecoveryEmailCodeSchema,
   posRecoveryEmailSignInSchema,
   posRecoverySignInSchema,
+  posRecoverySupportCodeSchema,
   posRecoveryTwoFactorSchema,
   type PosRecover,
   type PosRecoverNewOutlet,
   type PosRecoveryEmailCode,
   type PosRecoveryEmailSignIn,
   type PosRecoverySignIn,
+  type PosRecoverySupportCode,
   type PosRecoveryTwoFactor,
 } from '@restrovia/shared';
 import { ZodPipe } from '../common/zod.pipe.js';
@@ -76,6 +78,17 @@ export class PosRecoveryController {
     @Req() req: PosRequest,
   ) {
     return this.recovery.completeTwoFactor(device, body, requestContext(req));
+  }
+
+  /** A one-time code Restrovia support made for one café (admin panel, store page). */
+  @Post('support-code')
+  @HttpCode(200)
+  @Throttle({ default: { limit: limit(10), ttl: WINDOW } })
+  supportCode(
+    @CurrentDevice() device: PosDevice,
+    @Body(new ZodPipe(posRecoverySupportCodeSchema)) body: PosRecoverySupportCode,
+  ) {
+    return this.recovery.supportCodeSignIn(device, body.code);
   }
 
   @Post()

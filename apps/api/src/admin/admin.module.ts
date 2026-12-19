@@ -15,6 +15,7 @@ import { AdminAddonsController } from './admin-addons.controller.js';
 import { AdminAddonsService } from './admin-addons.service.js';
 import { AdminPolicyController } from './admin-policy.controller.js';
 import { AdminPolicyService } from './admin-policy.service.js';
+import { AdminRecoveryCodeController } from './admin-recovery-code.controller.js';
 import { AdminAccountService } from './admin-account.service.js';
 import { AdminRolesController } from './admin-roles.controller.js';
 import { AdminRolesService } from './admin-roles.service.js';
@@ -42,6 +43,7 @@ import { AdminService } from './admin.service.js';
     AdminOwnersController,
     AdminRolesController,
     AdminStoreMergeController,
+    AdminRecoveryCodeController,
     LeadsController,
     PublicLeadsController,
     ChatwootController,

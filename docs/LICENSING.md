@@ -181,6 +181,12 @@ it has no POS left, and sends `licence.refresh`.
   keep the POS's own new store as another outlet (`/api/pos/recover/new-outlet`): they become its
   primary owner, it may share one of their cafés' customer book, and it keeps the trial any new
   store gets (audited `store.outlet_opened`).
+- **Recovery code from support.** For an owner with no owner-portal password and no confirmed café
+  email: **Recovery code** on the admin store page (permission `stores.devices`, audited
+  `store.recovery_code_created`) makes `RV-XXXX-XXXX`, shown once with a ready WhatsApp message.
+  It works once, for 24 hours, for that café only, and a new code stops the last one. The POS
+  trades it at `/api/pos/recover/support-code` for a sign-in that lists only that café; it can
+  replace or add a computer but not open a new outlet (`via: support_code`).
 - **Owner portal 6-digit code.** Linking a café that no one owns yet and that looks like one of the
   person's cafés asks whether it is that café on a new computer; yes runs the merge below into it
   (`StoreMergeService`, audited `store.merged` with `via: pos_code`). Accepting the owner invite
