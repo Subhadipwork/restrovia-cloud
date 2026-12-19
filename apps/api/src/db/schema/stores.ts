@@ -60,6 +60,10 @@ export const stores = pgTable(
     suggestedStoreId: uuid('suggested_store_id').references((): AnyPgColumn => stores.id, {
       onDelete: 'set null',
     }),
+    /** For a store an admin merged into another (status `deleted`): the store it went into. */
+    mergedIntoStoreId: uuid('merged_into_store_id').references((): AnyPgColumn => stores.id, {
+      onDelete: 'set null',
+    }),
     emailProductUpdates: boolean('email_product_updates').notNull().default(false),
     emailMarketing: boolean('email_marketing').notNull().default(false),
     /** When add-ons the POS already had switched on were recorded as kept; set once per store. */

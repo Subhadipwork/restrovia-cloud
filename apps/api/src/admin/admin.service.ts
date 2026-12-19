@@ -47,6 +47,7 @@ import { DeviceMoveService } from '../pos/device-move.service.js';
 import { deviceLastSeen, POS_ONLINE_MINUTES as ONLINE_MINUTES } from '../pos/device-status.js';
 import { isUniqueViolation } from '../pos/register.service.js';
 import type { AdminRow } from './admin-auth.service.js';
+import { hasPossibleDuplicate } from './admin-store-merge.service.js';
 import { writeAudit } from './audit.js';
 import { bumpPolicyRev, storesOnPlan } from '../policy/store-policy.js';
 
@@ -137,7 +138,13 @@ export class AdminService {
   }
 
   async listStores(
-    filters: { search?: string; status?: string; licence?: string; activation?: string },
+    filters: {
+      search?: string;
+      status?: string;
+      licence?: string;
+      activation?: string;
+      duplicates?: 'true';
+    },
     page: Page,
   ) {
     const where: SQL[] = [];
@@ -160,6 +167,7 @@ export class AdminService {
     // A store whose POS moved to another café is deleted; it shows only under the Deleted filter.
     where.push(filters.status ? eq(stores.status, filters.status) : ne(stores.status, 'deleted'));
     if (filters.activation) where.push(eq(stores.activation, filters.activation));
+    if (filters.duplicates) where.push(hasPossibleDuplicate('"stores"'));
     if (filters.licence) {
       where.push(
         sql`(select status from subscriptions where store_id = "stores"."id" order by created_at desc limit 1) = ${filters.licence}`,
@@ -193,6 +201,7 @@ export class AdminService {
             sql<Date | null>`(select coalesce(current_period_end, trial_ends_at) from subscriptions where store_id = "stores"."id" order by created_at desc limit 1)`.mapWith(
               subscriptions.trialEndsAt,
             ),
+          possible_duplicate: sql<boolean>`${hasPossibleDuplicate('"stores"')}`,
         })
         .from(stores)
         .where(cond)
@@ -399,15 +408,18 @@ export class AdminService {
     ]);
     const onlineSince = now.getTime() - ONLINE_MINUTES * 60_000;
     const totals = new Map(onlineTotals.map((t) => [t.device_id, t]));
-    const suggested = store.suggestedStoreId
-      ? await this.db.query.stores.findFirst({ where: eq(stores.id, store.suggestedStoreId) })
-      : undefined;
+    const [suggested, mergedInto] = await Promise.all(
+      [store.suggestedStoreId, store.mergedIntoStoreId].map((other) =>
+        other ? this.db.query.stores.findFirst({ where: eq(stores.id, other) }) : undefined,
+      ),
+    );
     return {
       store,
       suggested_store:
         suggested && suggested.status !== 'deleted'
           ? { id: suggested.id, name: suggested.name, phone: suggested.phone }
           : null,
+      merged_into: mergedInto ? { id: mergedInto.id, name: mergedInto.name } : null,
       devices: devices.map((d) => ({
         ...d,
         online: !!d.last_seen_at && new Date(d.last_seen_at).getTime() >= onlineSince,

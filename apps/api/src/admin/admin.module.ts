@@ -19,6 +19,8 @@ import { AdminAccountService } from './admin-account.service.js';
 import { AdminRolesController } from './admin-roles.controller.js';
 import { AdminRolesService } from './admin-roles.service.js';
 import { AdminStoreHistoryService } from './admin-store-history.service.js';
+import { AdminStoreMergeController } from './admin-store-merge.controller.js';
+import { AdminStoreMergeService } from './admin-store-merge.service.js';
 import { AdminUsersController } from './admin-users.controller.js';
 import { AdminUsersService } from './admin-users.service.js';
 import { AdminAuthService } from './admin-auth.service.js';
@@ -39,6 +41,7 @@ import { AdminService } from './admin.service.js';
     AdminUsersController,
     AdminOwnersController,
     AdminRolesController,
+    AdminStoreMergeController,
     LeadsController,
     PublicLeadsController,
     ChatwootController,
@@ -59,6 +62,7 @@ import { AdminService } from './admin.service.js';
     AdminDashboardService,
     AdminOwnersService,
     AdminStoreHistoryService,
+    AdminStoreMergeService,
     AdminGuard,
     AdminCsrfGuard,
   ],
