@@ -187,13 +187,15 @@ it has no POS left, and sends `licence.refresh`.
   the same name and an owner in common; the store page compares them and suggests the one to keep
   (a paid plan, else a trial, else the oldest). Merging moves every POS of the other store, each
   replacing the kept store's POS on the same computer or, when the plan is full, its
-  longest-offline POS (it refuses when all are online). Switched-off POS and their records move
-  too, then customers (relinked into the kept store's brand; those the kept store already has from
-  the same POS database stay, and that POS sends them again after its move) and owners and
-  managers, as non-primary members. The merged store is marked deleted with
-  `merged_into_store_id`; its licence, add-ons, cloud menu and Table QR stay on it. **Restore
-  store** makes a removed or merged store live again; moved computers stay where they are. Both are
-  audited (`store.merged`, `store.restored`).
+  longest-offline POS. It refuses when all are online, and when the kept store already has more
+  computers than its plan allows. Switched-off POS and their records move too, then customers
+  (relinked into the kept store's brand; those the kept store already has from the same POS
+  database stay, and that POS sends them again after its move) and owners and managers, as
+  non-primary members. The merged store is marked deleted with `merged_into_store_id`; its licence,
+  add-ons, cloud menu and Table QR stay on it, and the customers left on it no longer count in
+  customer profile totals. **Restore store** makes a removed or merged store live again and counts
+  its customers again; moved computers stay where they are. Both are audited (`store.merged`,
+  `store.restored`).
 
 Cloud orders are unique per store, computer and POS order id, because a fresh install restarts its
 order ids.
