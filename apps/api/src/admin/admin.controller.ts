@@ -81,6 +81,7 @@ const storesQuery = pageSchema.extend({
   status: z.enum(STORE_STATUSES).optional(),
   licence: z.enum([...SUBSCRIPTION_STATUSES, 'none']).optional(),
   activation: z.enum(STORE_ACTIVATIONS).optional(),
+  duplicates: z.literal('true').optional(),
 });
 const moveDeviceSchema = z.object({
   target_store_id: z.uuid(),

@@ -27,7 +27,8 @@ export function StoresScreen() {
     search: parseAsString.withDefault(''),
     licence: parseAsString.withDefault(''),
     status: parseAsString.withDefault(''),
-    activation: parseAsString.withDefault('')
+    activation: parseAsString.withDefault(''),
+    duplicates: parseAsString.withDefault('')
   });
   const [search, setSearch] = useState(params.search);
   const debounced = useDebounce(search, 400);
@@ -40,6 +41,7 @@ export function StoresScreen() {
     licence: params.licence || undefined,
     status: params.status || undefined,
     activation: params.activation || undefined,
+    duplicates: params.duplicates === 'true' ? 'true' : undefined,
     page: params.page,
     per_page: PER_PAGE
   });
@@ -84,6 +86,14 @@ export function StoresScreen() {
           <NativeSelectOption value=''>Any activation</NativeSelectOption>
           <NativeSelectOption value='pending'>Waiting for activation</NativeSelectOption>
         </NativeSelect>
+        <NativeSelect
+          aria-label='Duplicates'
+          value={params.duplicates}
+          onChange={(e) => void setParams({ duplicates: e.target.value, page: 1 })}
+        >
+          <NativeSelectOption value=''>Any store</NativeSelectOption>
+          <NativeSelectOption value='true'>Possible duplicates</NativeSelectOption>
+        </NativeSelect>
       </div>
 
       {!data ? (
@@ -122,6 +132,11 @@ export function StoresScreen() {
                       {s.activation === 'pending' && s.status !== 'deleted' && (
                         <Badge variant='outline' className='ml-2 align-middle'>
                           Waiting for activation
+                        </Badge>
+                      )}
+                      {s.possible_duplicate && (
+                        <Badge variant='secondary' className='ml-2 align-middle'>
+                          Possible duplicate
                         </Badge>
                       )}
                       <div className='text-muted-foreground text-xs'>

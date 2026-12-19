@@ -73,6 +73,8 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'licence.activate': 'Activated a plan',
   'licence.suspend': 'Suspended the licence',
   'device.reset_binding': 'Reset a POS computer binding',
+  'store.merged': 'Merged a store registered twice',
+  'store.restored': 'Restored the store',
   'owner.create': 'Added an owner',
   'owner.link_store': 'Linked an owner',
   'owner.unlink_store': 'Removed an owner',

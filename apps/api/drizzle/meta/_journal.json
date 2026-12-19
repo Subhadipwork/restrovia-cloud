@@ -323,6 +323,13 @@
       "when": 1797604647162,
       "tag": "0045_pos_recovery_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797657631178,
+      "tag": "0046_store_merges",
+      "breakpoints": true
     }
   ]
 }

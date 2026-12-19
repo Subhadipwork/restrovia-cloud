@@ -60,98 +60,118 @@ export class DeviceMoveService {
   ) {}
 
   async move(input: DeviceMove): Promise<DeviceMoveResult> {
-    const result = await this.db.transaction(async (tx) => {
-      const now = new Date();
-      const [device] = await tx
-        .select()
-        .from(posDevices)
-        .where(eq(posDevices.id, input.deviceId))
-        .for('update');
-      if (!device) throw new NotFoundException({ error: 'device_not_found' });
-      if (device.revokedAt) throw new GoneException({ error: 'device_revoked' });
-
-      const target = await tx.query.stores.findFirst({
-        where: eq(stores.id, input.targetStoreId),
-      });
-      if (!target || target.status === 'deleted') {
-        throw new NotFoundException({ error: 'store_not_found' });
-      }
-
-      const machine = input.machineIdHash ?? device.machineIdHash;
-      let retireId = input.retireDeviceId ?? null;
-      if (!retireId && machine) {
-        const [sameComputer] = await tx
-          .select({ id: posDevices.id })
-          .from(posDevices)
-          .where(
-            and(
-              eq(posDevices.storeId, target.id),
-              eq(posDevices.machineIdHash, machine),
-              ne(posDevices.id, device.id),
-              isNull(posDevices.revokedAt),
-            ),
-          );
-        retireId = sameComputer?.id ?? null;
-      }
-      if (retireId) {
-        if (retireId === device.id) throw new ConflictException({ error: 'cannot_retire_itself' });
-        const retired = await tx
-          .update(posDevices)
-          .set({ revokedAt: now })
-          .where(
-            and(
-              eq(posDevices.id, retireId),
-              eq(posDevices.storeId, target.id),
-              isNull(posDevices.revokedAt),
-            ),
-          )
-          .returning({ id: posDevices.id });
-        if (retired.length === 0) throw new NotFoundException({ error: 'retire_device_not_found' });
-      }
-
-      await this.checkDeviceLimit(tx, target.id, device.id);
-      if (machine) await this.capTrial(tx, target.id, machine);
-
-      const sourceStoreId = device.storeId;
-      await tx
-        .update(posDevices)
-        .set({ storeId: target.id, machineIdHash: machine })
-        .where(eq(posDevices.id, device.id));
-
-      let removedStoreId: string | null = null;
-      if (sourceStoreId !== target.id) {
-        await this.moveRecords(tx, device.id, sourceStoreId, target.id);
-        const [remaining] = await tx
-          .select({ n: sql<number>`count(*)::int` })
-          .from(posDevices)
-          .where(and(eq(posDevices.storeId, sourceStoreId), isNull(posDevices.revokedAt)));
-        if ((remaining?.n ?? 0) === 0) {
-          await tx
-            .update(stores)
-            .set({ status: 'deleted', deletedAt: now, updatedAt: now })
-            .where(eq(stores.id, sourceStoreId));
-          removedStoreId = sourceStoreId;
-        }
-      }
-      if (target.activation === 'pending') {
-        await tx
-          .update(stores)
-          .set({ activation: 'active', suggestedStoreId: null, updatedAt: now })
-          .where(eq(stores.id, target.id));
-      }
-      return {
-        device_id: device.id,
-        store_id: target.id,
-        retired_device_id: retireId,
-        removed_store_id: removedStoreId,
-      };
-    });
+    const result = await this.db.transaction((tx) => this.moveWithin(tx, input));
     await this.commands.requestLicenceRefresh(result.store_id);
     return result;
   }
 
+  /** `move` inside the caller's transaction; the caller sends `licence.refresh` once it commits. */
+  async moveWithin(tx: Tx, input: DeviceMove): Promise<DeviceMoveResult> {
+    const now = new Date();
+    const [device] = await tx
+      .select()
+      .from(posDevices)
+      .where(eq(posDevices.id, input.deviceId))
+      .for('update');
+    if (!device) throw new NotFoundException({ error: 'device_not_found' });
+    if (device.revokedAt) throw new GoneException({ error: 'device_revoked' });
+
+    const target = await tx.query.stores.findFirst({
+      where: eq(stores.id, input.targetStoreId),
+    });
+    if (!target || target.status === 'deleted') {
+      throw new NotFoundException({ error: 'store_not_found' });
+    }
+
+    const machine = input.machineIdHash ?? device.machineIdHash;
+    let retireId = input.retireDeviceId ?? null;
+    if (!retireId && machine) {
+      const [sameComputer] = await tx
+        .select({ id: posDevices.id })
+        .from(posDevices)
+        .where(
+          and(
+            eq(posDevices.storeId, target.id),
+            eq(posDevices.machineIdHash, machine),
+            ne(posDevices.id, device.id),
+            isNull(posDevices.revokedAt),
+          ),
+        );
+      retireId = sameComputer?.id ?? null;
+    }
+    if (retireId) {
+      if (retireId === device.id) throw new ConflictException({ error: 'cannot_retire_itself' });
+      const retired = await tx
+        .update(posDevices)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(posDevices.id, retireId),
+            eq(posDevices.storeId, target.id),
+            isNull(posDevices.revokedAt),
+          ),
+        )
+        .returning({ id: posDevices.id });
+      if (retired.length === 0) throw new NotFoundException({ error: 'retire_device_not_found' });
+    }
+
+    await this.checkDeviceLimit(tx, target.id, device.id);
+    if (machine) await this.capTrial(tx, target.id, machine);
+
+    const sourceStoreId = device.storeId;
+    await tx
+      .update(posDevices)
+      .set({ storeId: target.id, machineIdHash: machine })
+      .where(eq(posDevices.id, device.id));
+
+    let removedStoreId: string | null = null;
+    if (sourceStoreId !== target.id) {
+      await this.moveRecords(tx, device.id, sourceStoreId, target.id);
+      const [remaining] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(posDevices)
+        .where(and(eq(posDevices.storeId, sourceStoreId), isNull(posDevices.revokedAt)));
+      if ((remaining?.n ?? 0) === 0) {
+        await tx
+          .update(stores)
+          .set({ status: 'deleted', deletedAt: now, updatedAt: now })
+          .where(eq(stores.id, sourceStoreId));
+        removedStoreId = sourceStoreId;
+      }
+    }
+    if (target.activation === 'pending') {
+      await tx
+        .update(stores)
+        .set({ activation: 'active', suggestedStoreId: null, updatedAt: now })
+        .where(eq(stores.id, target.id));
+    }
+    return {
+      device_id: device.id,
+      store_id: target.id,
+      retired_device_id: retireId,
+      removed_store_id: removedStoreId,
+    };
+  }
+
+  /**
+   * For a store merge: moves a switched-off POS and its cloud records, so the café's history stays
+   * in one store. It stays switched off and takes no place in the plan.
+   */
+  async moveRetired(tx: Tx, deviceId: string, targetStoreId: string): Promise<void> {
+    const [device] = await tx
+      .select({ storeId: posDevices.storeId, revokedAt: posDevices.revokedAt })
+      .from(posDevices)
+      .where(eq(posDevices.id, deviceId))
+      .for('update');
+    if (!device) throw new NotFoundException({ error: 'device_not_found' });
+    if (!device.revokedAt) throw new ConflictException({ error: 'device_not_retired' });
+    if (device.storeId === targetStoreId) return;
+    await tx.update(posDevices).set({ storeId: targetStoreId }).where(eq(posDevices.id, deviceId));
+    await this.moveRecords(tx, deviceId, device.storeId, targetStoreId);
+  }
+
   /** A store runs as many computers as its plan allows (one on a trial or without a plan). */
-  private async checkDeviceLimit(tx: Tx, storeId: string, deviceId: string) {
+  async allowedDevices(tx: Tx, storeId: string): Promise<number> {
     const [current] = await tx
       .select({ maxDevices: plans.maxDevices })
       .from(subscriptions)
@@ -162,7 +182,11 @@ export class DeviceMoveService {
           inArray(subscriptions.status, [...CURRENT_SUBSCRIPTION_STATUSES]),
         ),
       );
-    const allowed = current?.maxDevices ?? 1;
+    return current?.maxDevices ?? 1;
+  }
+
+  private async checkDeviceLimit(tx: Tx, storeId: string, deviceId: string) {
+    const allowed = await this.allowedDevices(tx, storeId);
     const [others] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(posDevices)
