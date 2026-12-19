@@ -1,7 +1,7 @@
 /** A one-time code from Restrovia support brings a café back on a reinstalled POS. */
 import { createHash, randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import request from 'supertest';
@@ -136,6 +136,22 @@ describe('recovery code from support', () => {
     const fresh = await registerPos(app);
     await redeem(fresh, first).expect(401);
     await redeem(fresh, second).expect(200);
+  });
+
+  it('leaves one live code when support makes several at once', async () => {
+    const cafe = await registerPos(app);
+    const admin = await adminAgent();
+    await Promise.all(Array.from({ length: 5 }, () => makeCode(admin, cafe.storeId).expect(200)));
+    const live = await db
+      .select()
+      .from(schema.storeRecoveryCodes)
+      .where(
+        and(
+          eq(schema.storeRecoveryCodes.storeId, cafe.storeId),
+          gt(schema.storeRecoveryCodes.expiresAt, new Date()),
+        ),
+      );
+    expect(live).toHaveLength(1);
   });
 
   it('refuses expired codes, removed cafés, unknown codes and admins without device rights', async () => {

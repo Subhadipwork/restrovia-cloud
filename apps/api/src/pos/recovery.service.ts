@@ -278,6 +278,15 @@ export class PosRecoveryService {
       ).join('');
       try {
         await this.db.transaction(async (tx) => {
+          // One code at a time per café, so two at once can't both stay live.
+          const [locked] = await tx
+            .select({ status: stores.status })
+            .from(stores)
+            .where(eq(stores.id, store.id))
+            .for('update');
+          if (!locked || locked.status === 'deleted') {
+            throw new NotFoundException({ error: 'store_not_found' });
+          }
           await tx
             .update(storeRecoveryCodes)
             .set({ expiresAt: now })
