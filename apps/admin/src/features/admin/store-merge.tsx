@@ -394,6 +394,8 @@ function mergeError(err: unknown): string {
   const code = err instanceof ApiError ? err.body.error : undefined;
   if (code === 'device_limit')
     return 'The store you keep has no room for another POS, and all of its computers are online. Give it a plan with more computers first.';
+  if (code === 'target_over_limit')
+    return 'The store you keep has more computers than its plan allows. Switch some off or give it a plan with more computers first.';
   if (code === 'same_store') return 'Choose a different store to keep.';
   if (code === 'store_deleted') return 'This store was already removed or merged.';
   if (code === 'target_store_not_found') return 'That store was removed. Choose another one.';

@@ -41,7 +41,10 @@ export async function newLoneProfile(tx: Tx, brandId: string): Promise<string> {
   return profile.id;
 }
 
-/** Rebuilds the totals of these profiles from their store customers. */
+/**
+ * Rebuilds the totals of these profiles from their store customers. Customers left on a merged
+ * store are skipped: the store it went into has them from the same POS.
+ */
 export async function recomputeProfiles(tx: Db, profileIds: string[]): Promise<void> {
   if (profileIds.length === 0) return;
   const ids = sql.join(
@@ -75,7 +78,7 @@ export async function recomputeProfiles(tx: Db, profileIds: string[]): Promise<v
           max(sc.last_visit_at) as last_visit
         from store_customers sc
         join stores st on st.id = sc.store_id
-        where sc.profile_id = p2.id
+        where sc.profile_id = p2.id and st.merged_into_store_id is null
       ) x on true
       where p2.id in (${ids})
     ) a
@@ -145,6 +148,11 @@ export async function moveStoreCustomers(
       where t.store_id = ${to} and t.source_db_id = s.source_db_id)
   `);
   return { moved: moving, stayed: staying };
+}
+
+/** Rebuilds the profiles of a store's customers, after it is merged or restored. */
+export async function recountStoreCustomers(tx: Tx, storeId: string): Promise<void> {
+  await recomputeProfiles(tx, await profilesOf(tx, sql`sc.store_id = ${storeId}`));
 }
 
 async function profilesOf(tx: Tx, scope: SQL): Promise<string[]> {

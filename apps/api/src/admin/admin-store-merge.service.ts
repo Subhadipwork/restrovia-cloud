@@ -8,7 +8,11 @@ import {
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { CURRENT_STORE_ADDON_STATUSES } from '@restrovia/shared';
 import { CommandsService } from '../commands/commands.service.js';
-import { customersToMove, moveStoreCustomers } from '../customers/profiles.js';
+import {
+  customersToMove,
+  moveStoreCustomers,
+  recountStoreCustomers,
+} from '../customers/profiles.js';
 import { DB, type Database } from '../db/database.module.js';
 import {
   addons,
@@ -190,6 +194,7 @@ export class AdminStoreMergeService {
         .update(stores)
         .set({ status: 'deleted', deletedAt: now, mergedIntoStoreId: targetId, updatedAt: now })
         .where(eq(stores.id, sourceId));
+      await recountStoreCustomers(tx, sourceId);
       const details = {
         store_id: targetId,
         devices_moved: plan.moves.map((m) => m.device.id),
@@ -231,6 +236,7 @@ export class AdminStoreMergeService {
         .update(stores)
         .set({ status, deletedAt: null, mergedIntoStoreId: null, updatedAt: new Date() })
         .where(eq(stores.id, storeId));
+      if (store.mergedIntoStoreId) await recountStoreCustomers(tx, storeId);
       await writeAudit(tx, {
         adminId: admin.id,
         action: 'store.restored',
@@ -273,8 +279,13 @@ export class AdminStoreMergeService {
     const inTarget = devices.filter((d) => d.storeId === targetId && !d.revokedAt);
     const allowed = await this.deviceMove.allowedDevices(tx, targetId);
     let room = allowed - inTarget.length;
+    const working = devices.filter((d) => d.storeId === sourceId && !d.revokedAt);
+    // Over its plan already (say, after a downgrade): switching one POS off would not make room.
+    if (room < 0 && working.length > 0) {
+      throw new ConflictException({ error: 'target_over_limit', max_devices: allowed });
+    }
     const moves: MergePlan['moves'] = [];
-    for (const device of devices.filter((d) => d.storeId === sourceId && !d.revokedAt)) {
+    for (const device of working) {
       // The target's POS on the same computer, else, when the plan is full, its longest-offline one.
       let replaces =
         (device.machineIdHash && inTarget.find((d) => d.machineIdHash === device.machineIdHash)) ||

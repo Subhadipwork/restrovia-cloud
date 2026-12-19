@@ -415,6 +415,71 @@ describe('merge into', () => {
     expect((await deviceOf(other.posId))?.storeId).toBe(other.storeId);
   });
 
+  it('refuses when the store kept already has more computers than its plan allows', async () => {
+    const admin = await adminAgent();
+    const kept = await newPos();
+    await activatePlan(kept.storeId, 1);
+    await seen(kept, new Date());
+    // A second computer from before a downgrade, offline for days.
+    const extra = await newPos();
+    await db
+      .update(schema.posDevices)
+      .set({ storeId: kept.storeId })
+      .where(eq(schema.posDevices.id, extra.posId));
+    await seen(extra, new Date(Date.now() - 3 * DAY));
+    const other = await newPos();
+
+    const preview = await admin.get(
+      `/api/admin/stores/${other.storeId}/merge-preview?target_store_id=${kept.storeId}`,
+    );
+    expect(preview.status).toBe(409);
+    expect(preview.body).toMatchObject({ error: 'target_over_limit', max_devices: 1 });
+    const res = await admin
+      .post(`/api/admin/stores/${other.storeId}/merge`)
+      .set(ADMIN_CSRF)
+      .send({ target_store_id: kept.storeId });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('target_over_limit');
+    expect((await storeOf(other.storeId))?.status).toBe('active');
+    expect((await deviceOf(other.posId))?.storeId).toBe(other.storeId);
+    expect((await deviceOf(extra.posId))?.revokedAt).toBeNull();
+  });
+
+  it('stops counting customers left on a merged store of the same brand', async () => {
+    const admin = await adminAgent();
+    const kept = await newPos();
+    await activatePlan(kept.storeId, 2);
+    await allowCustomerSync(kept.storeId);
+    await sendCustomers(kept, 'db-green-gate', 'epoch-001', [customer('c1', 1, '+919822200001')]);
+    // The same owner's second store in the café's brand, with a copy of the same database.
+    const other = await newPos();
+    const brandId = (await storeOf(kept.storeId))?.brandId;
+    await db.update(schema.stores).set({ brandId }).where(eq(schema.stores.id, other.storeId));
+    await allowCustomerSync(other.storeId);
+    await sendCustomers(other, 'db-green-gate', 'epoch-002', [customer('c1', 2, '+919822200001')]);
+
+    const [riya] = await customersOf(kept.storeId);
+    const profile = async () => {
+      const [row] = await db
+        .select()
+        .from(schema.customerProfiles)
+        .where(eq(schema.customerProfiles.id, riya.profileId));
+      return { outlets: row.outletsCount, visits: row.visitCount };
+    };
+    expect(await profile()).toEqual({ outlets: 2, visits: 4 });
+
+    await admin
+      .post(`/api/admin/stores/${other.storeId}/merge`)
+      .set(ADMIN_CSRF)
+      .send({ target_store_id: kept.storeId })
+      .expect(200);
+    expect((await customersOf(other.storeId)).map((c) => c.profileId)).toEqual([riya.profileId]);
+    expect(await profile()).toEqual({ outlets: 1, visits: 2 });
+
+    await admin.post(`/api/admin/stores/${other.storeId}/restore`).set(ADMIN_CSRF).expect(200);
+    expect(await profile()).toEqual({ outlets: 2, visits: 4 });
+  });
+
   it('adds computers while the plan has room', async () => {
     const admin = await adminAgent();
     const kept = await newPos();
