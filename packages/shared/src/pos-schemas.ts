@@ -158,6 +158,14 @@ export const posRecoverSchema = z.object({
 });
 export type PosRecover = z.infer<typeof posRecoverSchema>;
 
+/** Keeps this POS's own new store as another outlet of the owner who signed in. */
+export const posRecoverNewOutletSchema = z.object({
+  ticket: z.string().min(1).max(8000),
+  /** One of the owner's cafés whose customer book the new outlet shares. */
+  share_customers_with: z.uuid().nullish(),
+});
+export type PosRecoverNewOutlet = z.infer<typeof posRecoverNewOutletSchema>;
+
 const menuRow = z.record(z.string(), z.unknown());
 
 /** Payload of a `menu.snapshot` event (entity_type `menu`): the POS menu as the counter has it. */

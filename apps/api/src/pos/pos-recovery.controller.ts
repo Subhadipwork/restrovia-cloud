@@ -1,12 +1,14 @@
 import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
+  posRecoverNewOutletSchema,
   posRecoverSchema,
   posRecoveryEmailCodeSchema,
   posRecoveryEmailSignInSchema,
   posRecoverySignInSchema,
   posRecoveryTwoFactorSchema,
   type PosRecover,
+  type PosRecoverNewOutlet,
   type PosRecoveryEmailCode,
   type PosRecoveryEmailSignIn,
   type PosRecoverySignIn,
@@ -85,5 +87,16 @@ export class PosRecoveryController {
     @Req() req: PosRequest,
   ) {
     return this.recovery.recover(device, body, requestContext(req));
+  }
+
+  @Post('new-outlet')
+  @HttpCode(200)
+  @Throttle({ default: { limit: limit(10), ttl: WINDOW } })
+  newOutlet(
+    @CurrentDevice() device: PosDevice,
+    @Body(new ZodPipe(posRecoverNewOutletSchema)) body: PosRecoverNewOutlet,
+    @Req() req: PosRequest,
+  ) {
+    return this.recovery.newOutlet(device, body, requestContext(req));
   }
 }

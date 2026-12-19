@@ -37,7 +37,8 @@ export type OwnerSecurityAction =
   | 'owner.computer_linked'
   | 'owner.computer_link_failed'
   | 'owner.computer_retired'
-  | 'owner.pos_recovered';
+  | 'owner.pos_recovered'
+  | 'owner.outlet_opened';
 
 export async function recordEvent(
   tx: Tx | Database,
