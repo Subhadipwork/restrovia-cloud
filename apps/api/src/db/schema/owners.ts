@@ -178,9 +178,8 @@ export const ownerInvites = pgTable(
     email: citext('email').notNull(),
     phoneE164: text('phone_e164'),
     role: text('role').notNull().default('manager'),
-    invitedBy: uuid('invited_by')
-      .notNull()
-      .references(() => owners.id, { onDelete: 'cascade' }),
+    /** Null for the owner invite a café's POS sends at sign up. */
+    invitedBy: uuid('invited_by').references(() => owners.id, { onDelete: 'cascade' }),
     tokenHash: bytea('token_hash').notNull(),
     expiresAt: tstz('expires_at').notNull(),
     acceptedAt: tstz('accepted_at'),

@@ -71,6 +71,7 @@ async function cafeWithOwner() {
   const owner = await person();
   await db.insert(schema.storeMembers).values({ storeId, ownerId: owner.id, role: 'owner' });
   const agent = await signIn(owner);
+  outbox.length = 0; // The owner invite registration sent to the café's email.
   return { storeId, owner, agent, base: `/api/owner/stores/${storeId}/team` };
 }
 
@@ -341,7 +342,7 @@ describe('accepting', () => {
       .post('/api/owner/invites/accept')
       .set(CSRF)
       .send({ token })
-      .expect(200, { store_id: storeId });
+      .expect(200, { store_id: storeId, moved_in: false });
     const stores = await right.get('/api/owner/stores').expect(200);
     expect(stores.body.stores.map((s: { id: string }) => s.id)).toContain(storeId);
     await right.post('/api/owner/invites/accept').set(CSRF).send({ token }).expect(400);

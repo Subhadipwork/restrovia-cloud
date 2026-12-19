@@ -107,7 +107,12 @@ describe('linking a café by code', () => {
     const code = await codeFor(pos);
 
     const res = await link(agent, code).expect(200);
-    expect(res.body).toEqual({ store_id: pos.storeId, name: 'Blue Door Café', was_manager: false });
+    expect(res.body).toEqual({
+      store_id: pos.storeId,
+      name: 'Blue Door Café',
+      was_manager: false,
+      moved_in: false,
+    });
     expect(await role(pos.storeId, owner.id)).toBe('owner');
     const stores = await agent.get('/api/owner/stores').expect(200);
     expect(stores.body.stores.map((s: { id: string }) => s.id)).toEqual([pos.storeId]);

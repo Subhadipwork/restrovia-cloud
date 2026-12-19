@@ -32,6 +32,7 @@ export type OwnerSecurityAction =
   | 'owner.removed_from_store'
   | 'owner.invite_accepted'
   | 'owner.store_linked'
+  | 'owner.cafe_moved_in'
   | 'owner.link_failed'
   | 'owner.computer_linked'
   | 'owner.computer_link_failed'

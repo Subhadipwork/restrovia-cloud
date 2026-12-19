@@ -14,6 +14,8 @@ import { IngestService } from '../ingest/ingest.service.js';
 import { StatsService } from '../ingest/stats.service.js';
 import { DeviceLinkService } from './device-link.service.js';
 import { DeviceMoveService } from './device-move.service.js';
+import { OwnerAccountService } from './owner-account.service.js';
+import { StoreMergeService } from './store-merge.service.js';
 import { LicenceService } from './licence.service.js';
 import { LicensingService } from './licensing.service.js';
 import { PairingService } from './pairing.service.js';
@@ -56,6 +58,8 @@ import { SupportService } from './support.service.js';
     SupportService,
     StoreEmailService,
     DeviceMoveService,
+    StoreMergeService,
+    OwnerAccountService,
     DeviceLinkService,
     PosRecoveryService,
     BackupStorageService,
@@ -71,6 +75,7 @@ import { SupportService } from './support.service.js';
     LicensingService,
     PairingService,
     DeviceMoveService,
+    StoreMergeService,
     DeviceLinkService,
     PosBackupsService,
   ],
