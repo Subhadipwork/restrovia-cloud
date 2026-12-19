@@ -754,6 +754,16 @@ export function useRestoreStore(storeId: string) {
   });
 }
 
+/** One-time code for an owner who can't sign in on a reinstalled POS; shown once, 24 hours. */
+export function useCreateRecoveryCode(storeId: string) {
+  return useMutation({
+    mutationFn: () =>
+      adminApi<{ code: string; expires_at: string }>(`/stores/${storeId}/recovery-code`, {
+        method: 'POST'
+      })
+  });
+}
+
 /** Blocks or unblocks the store's cloud access; the result says how many owners were emailed. */
 export function useChangeStoreStatus(storeId: string) {
   const qc = useQueryClient();

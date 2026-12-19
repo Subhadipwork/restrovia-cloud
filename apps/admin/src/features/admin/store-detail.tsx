@@ -58,6 +58,7 @@ import { ValueBarChart } from '@/components/value-bar-chart';
 import { shortDay } from '@/lib/ist-dates';
 import { MoveDeviceDialog, PendingActivationCard } from './store-activation';
 import { DuplicatesCard, MergeIntoButton, RemovedStoreCard } from './store-merge';
+import { RecoveryCodeButton } from './store-recovery-code';
 import { AddonRequestsCard } from './addon-requests';
 import { StoreAddonsCard } from './store-addons';
 import { StoreLocksCard } from './policy-locks';
@@ -338,6 +339,7 @@ export function StoreDetailScreen({ id }: { id: string }) {
           )}
         </h2>
         <div className='flex flex-wrap gap-2'>
+          <RecoveryCodeButton data={data} />
           <MergeIntoButton data={data} />
           <Link
             href={`/dashboard/stores/${id}/history`}

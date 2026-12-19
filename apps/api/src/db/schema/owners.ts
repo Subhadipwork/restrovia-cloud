@@ -168,6 +168,30 @@ export const posRecoveryCodes = pgTable(
   ],
 );
 
+/**
+ * One-time codes Restrovia support gives a café's owner who has no owner password and no
+ * confirmed café email, to sign in on a reinstalled POS. Only the code's hash is kept.
+ */
+export const storeRecoveryCodes = pgTable(
+  'store_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    storeId: uuid('store_id')
+      .notNull()
+      .references(() => stores.id, { onDelete: 'cascade' }),
+    codeHash: bytea('code_hash').notNull(),
+    createdByAdmin: uuid('created_by_admin').references(() => admins.id, { onDelete: 'set null' }),
+    expiresAt: tstz('expires_at').notNull(),
+    usedAt: tstz('used_at'),
+    usedByDevice: uuid('used_by_device').references(() => posDevices.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('store_recovery_codes_hash_key').on(t.codeHash),
+    index('store_recovery_codes_store_idx').on(t.storeId, t.createdAt),
+  ],
+);
+
 export const ownerInvites = pgTable(
   'owner_invites',
   {

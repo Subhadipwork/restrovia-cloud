@@ -134,6 +134,10 @@ export const posRecoveryEmailSignInSchema = z.object({
 });
 export type PosRecoveryEmailSignIn = z.infer<typeof posRecoveryEmailSignInSchema>;
 
+/** A one-time code from Restrovia support, `RV-XXXX-XXXX`; spaces, dashes and case are ignored. */
+export const posRecoverySupportCodeSchema = z.object({ code: z.string().trim().min(8).max(24) });
+export type PosRecoverySupportCode = z.infer<typeof posRecoverySupportCodeSchema>;
+
 /** The second step for an owner with two-step sign-in: an app code or a recovery code. */
 export const posRecoveryTwoFactorSchema = z
   .object({
