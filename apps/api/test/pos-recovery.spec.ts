@@ -554,6 +554,33 @@ describe('new outlet from sign-in', () => {
     expect((await storeOf(fresh.storeId))?.brandId).not.toBe(brand.id);
   });
 
+  it('makes a manager of the new store its primary owner', async () => {
+    const cafe = await registerPos(app);
+    const owner = await ownerOf(cafe.storeId);
+    const fresh = await registerPos(app);
+    await db
+      .insert(schema.storeMembers)
+      .values({ storeId: fresh.storeId, ownerId: owner.id, role: 'manager' });
+
+    const res = await signIn(fresh, owner.email).expect(200);
+    await newOutlet(fresh, { ticket: res.body.ticket, share_customers_with: cafe.storeId })
+      .expect(200)
+      .expect((r) => expect(r.body.customers_shared).toBe(true));
+    expect(await membersOf(fresh.storeId)).toMatchObject([
+      { ownerId: owner.id, role: 'owner', isPrimary: true },
+    ]);
+    const audit = await db
+      .select()
+      .from(schema.adminAuditLog)
+      .where(
+        and(
+          eq(schema.adminAuditLog.action, 'store.outlet_opened'),
+          eq(schema.adminAuditLog.targetId, fresh.storeId),
+        ),
+      );
+    expect(audit).toHaveLength(1);
+  });
+
   it('needs an owner account, its own POS and a store nobody else owns', async () => {
     const email = `cafe-${randomUUID().slice(0, 8)}@restrovia.test`;
     const verified = await registerPos(app);

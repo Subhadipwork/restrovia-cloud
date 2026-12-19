@@ -347,17 +347,27 @@ export class PosRecoveryService {
         throw new NotFoundException({ error: 'store_not_found' });
       }
       const members = await tx
-        .select({ ownerId: storeMembers.ownerId })
+        .select({
+          ownerId: storeMembers.ownerId,
+          role: storeMembers.role,
+          isPrimary: storeMembers.isPrimary,
+        })
         .from(storeMembers)
         .where(eq(storeMembers.storeId, store.id));
       if (members.some((m) => m.ownerId !== ownerId)) {
         throw new ConflictException({ error: 'store_has_owner' });
       }
-      // Asking again after a dropped connection: the person is already its owner.
-      if (members.length > 0) return { store, joined: false };
+      // Asking again after a dropped connection: the person is already its primary owner.
+      const [mine] = members;
+      if (mine?.role === 'owner' && mine.isPrimary) return { store, joined: false };
+      // A manager of this store (an admin can link one) becomes its primary owner.
       await tx
         .insert(storeMembers)
-        .values({ storeId: store.id, ownerId, role: 'owner', isPrimary: true });
+        .values({ storeId: store.id, ownerId, role: 'owner', isPrimary: true })
+        .onConflictDoUpdate({
+          target: [storeMembers.storeId, storeMembers.ownerId],
+          set: { role: 'owner', isPrimary: true },
+        });
       return { store, joined: true };
     });
 
