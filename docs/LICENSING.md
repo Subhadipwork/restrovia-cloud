@@ -178,11 +178,15 @@ it has no POS left, and sends `licence.refresh`.
   current paid plan, is refused and needs support. Owners can also switch off a computer.
 - **Recovery sign-in.** A reinstalled POS signs in as the café's owner (`/api/pos/recover`) and
   takes the place of one of the café's computers or joins it as another one.
+- **Owner portal 6-digit code.** Linking a café that no one owns yet and that looks like one of the
+  person's cafés asks whether it is that café on a new computer; yes runs the merge below into it
+  (`StoreMergeService`, audited `store.merged` with `via: pos_code`). Accepting the owner invite
+  the POS sent at sign up asks the same (`via: invite`).
 - **Admin Move to existing store.** On the store page (permission `stores.devices`); the pending
   card offers the store that had this computer before. **Start 30-day trial** instead activates a
   pending store, for a computer that changed hands.
-- **Admin Merge into.** For one café registered as two stores (`AdminStoreMergeService`, permission
-  `stores.devices`). The stores list flags a live store as a **Possible duplicate** when another
+- **Admin Merge into.** For one café registered as two stores (`AdminStoreMergeService` over
+  `StoreMergeService`, permission `stores.devices`). The stores list flags a live store as a **Possible duplicate** when another
   live store has the same email, the same phone (last 10 digits), the same name and address, or
   the same name and an owner in common; the store page compares them and suggests the one to keep
   (a paid plan, else a trial, else the oldest). Merging moves every POS of the other store, each

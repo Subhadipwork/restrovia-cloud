@@ -47,7 +47,7 @@ import { DeviceMoveService } from '../pos/device-move.service.js';
 import { deviceLastSeen, POS_ONLINE_MINUTES as ONLINE_MINUTES } from '../pos/device-status.js';
 import { isUniqueViolation } from '../pos/register.service.js';
 import type { AdminRow } from './admin-auth.service.js';
-import { hasPossibleDuplicate } from './admin-store-merge.service.js';
+import { hasPossibleDuplicate } from '../pos/store-merge.service.js';
 import { writeAudit } from './audit.js';
 import { bumpPolicyRev, storesOnPlan } from '../policy/store-policy.js';
 

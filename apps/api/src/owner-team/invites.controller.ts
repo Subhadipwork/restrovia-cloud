@@ -12,11 +12,13 @@ import {
   requestContext,
   type OwnerRequest,
 } from '../owner/owner.guard.js';
+import { sameCafeAnswer } from './same-cafe.js';
 import { TeamService } from './team.service.js';
 
 const MINUTE = 60_000;
 const tokenField = z.string().min(16).max(200);
 const tokenSchema = z.object({ token: tokenField });
+const acceptSchema = z.object({ token: tokenField, ...sameCafeAnswer });
 const newAccountSchema = z.object({
   token: tokenField,
   name: z.string().trim().min(1).max(80),
@@ -62,10 +64,11 @@ export class InvitesController {
   @UseGuards(OwnerGuard, ThrottlerGuard)
   @Throttle({ default: { limit: limit(10), ttl: 15 * MINUTE } })
   accept(
-    @Body(new ZodPipe(tokenSchema)) body: z.infer<typeof tokenSchema>,
+    @Body(new ZodPipe(acceptSchema)) body: z.infer<typeof acceptSchema>,
     @CurrentOwner() me: OwnerRow,
     @Req() req: OwnerRequest,
   ) {
-    return this.team.acceptSignedIn(body.token, me, requestContext(req));
+    const { token, ...answer } = body;
+    return this.team.acceptSignedIn(token, me, answer, requestContext(req));
   }
 }

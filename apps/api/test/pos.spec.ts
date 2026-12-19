@@ -695,6 +695,12 @@ describe('pairing, devices and support', () => {
       verification_sent_at: null,
       product_updates: false,
       marketing: false,
+      owner_account: {
+        status: 'invited',
+        email: 'owner@bluedoor.example',
+        sent_at: expect.any(String),
+        expires_at: expect.any(String),
+      },
     });
 
     const body = JSON.stringify({ product_updates: true });

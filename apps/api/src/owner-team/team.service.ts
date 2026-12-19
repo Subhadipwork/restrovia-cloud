@@ -11,6 +11,7 @@ import {
 import { and, asc, count, desc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { OWNER_AUTH } from '@restrovia/shared';
+import { CommandsService } from '../commands/commands.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { DB, type Database } from '../db/database.module.js';
 import { ownerInvites, owners, storeMembers, stores } from '../db/schema/index.js';
@@ -24,9 +25,11 @@ import {
   type Tx,
 } from '../owner/owner-sessions.js';
 import type { StoreRow } from '../owner-stores/store-member.guard.js';
+import { StoreMergeService } from '../pos/store-merge.service.js';
+import { moveIntoCafe, sameCafeChoice, type SameCafeAnswer } from './same-cafe.js';
 
 const DAY_MS = 86_400_000;
-/** New invites a café may send in 24 hours, cancelled ones included. */
+/** New manager invites a café may send in 24 hours, cancelled ones included; owner invites from the POS count apart. */
 export const DAILY_INVITES = 10;
 /** Emails one invite may send, the first one included. */
 export const MAX_SENDS = 5;
@@ -46,7 +49,10 @@ export function maskEmail(email: string): string {
 
 const open = () => and(isNull(ownerInvites.acceptedAt), isNull(ownerInvites.cancelledAt));
 
-/** A café's owners and managers, and the managers its owners invite by email. */
+/**
+ * A café's owners and managers, and the managers its owners invite by email. The owner invite a
+ * café's POS sends (`OwnerAccountService`) is accepted here too.
+ */
 @Injectable()
 export class TeamService {
   constructor(
@@ -54,6 +60,8 @@ export class TeamService {
     private readonly crypto: CryptoService,
     private readonly email: EmailService,
     private readonly auth: OwnerAuthService,
+    private readonly merges: StoreMergeService,
+    private readonly commands: CommandsService,
   ) {}
 
   async team(store: StoreRow, me: OwnerRow) {
@@ -78,14 +86,14 @@ export class TeamService {
           id: ownerInvites.id,
           email: ownerInvites.email,
           role: ownerInvites.role,
-          invitedBy: sql<string>`coalesce(nullif(${inviter.name}, ''), ${inviter.email})`,
+          invitedBy: sql<string>`coalesce(nullif(${inviter.name}, ''), ${inviter.email}, 'Restrovia POS')`,
           expiresAt: ownerInvites.expiresAt,
           sentAt: ownerInvites.sentAt,
           sends: ownerInvites.sends,
         })
         .from(ownerInvites)
-        .innerJoin(inviter, eq(inviter.id, ownerInvites.invitedBy))
-        .where(and(eq(ownerInvites.storeId, store.id), open()))
+        .leftJoin(inviter, eq(inviter.id, ownerInvites.invitedBy))
+        .where(and(eq(ownerInvites.storeId, store.id), eq(ownerInvites.role, 'manager'), open()))
         .orderBy(desc(ownerInvites.createdAt)),
     ]);
     const now = Date.now();
@@ -129,6 +137,7 @@ export class TeamService {
         .where(
           and(
             eq(ownerInvites.storeId, store.id),
+            eq(ownerInvites.role, 'manager'),
             gt(ownerInvites.createdAt, new Date(Date.now() - DAY_MS)),
           ),
         );
@@ -288,17 +297,32 @@ export class TeamService {
     });
   }
 
-  /** For someone already signed in with the invited email. */
-  async acceptSignedIn(token: string, me: OwnerRow, ctx: RequestContext) {
-    const { invite } = await this.openInvite(token);
+  /**
+   * For someone already signed in with the invited email. An owner invite for a café that looks like
+   * one they own first asks whether it is that café on a new computer (`same_cafe`).
+   */
+  async acceptSignedIn(token: string, me: OwnerRow, answer: SameCafeAnswer, ctx: RequestContext) {
+    const { invite, store } = await this.openInvite(token);
     if (!sameEmail(me.email, invite.email)) {
       throw new ForbiddenException({ error: 'wrong_account', email: maskEmail(invite.email) });
     }
-    await this.db.transaction(async (tx) => {
+    const movedInto = await this.db.transaction(async (tx) => {
+      const cafe =
+        invite.role === 'owner'
+          ? await sameCafeChoice(tx, me.id, { id: store.id, name: store.name }, answer)
+          : null;
       await this.claim(tx, invite.id);
-      await this.join(tx, invite, me.id, ctx);
+      if (!cafe) {
+        await this.join(tx, invite, me.id, ctx);
+        return null;
+      }
+      await moveIntoCafe(tx, this.merges, me.id, store.id, cafe.store_id, 'invite', ctx);
+      await recordEvent(tx, me.id, 'owner.invite_accepted', ctx);
+      return cafe.store_id;
     });
-    return { store_id: invite.storeId };
+    // Best effort: the moved POS learns its new café at its next licence check-in anyway.
+    if (movedInto) await this.commands.requestLicenceRefresh(movedInto).catch(() => undefined);
+    return { store_id: movedInto ?? invite.storeId, moved_in: !!movedInto };
   }
 
   private async openInvite(token: string) {
@@ -306,11 +330,12 @@ export class TeamService {
       .select({
         invite: ownerInvites,
         store: stores,
-        inviter: sql<string>`coalesce(nullif(${owners.name}, ''), ${owners.email})`,
+        /** Null for the owner invite the café's POS sent. */
+        inviter: sql<string | null>`coalesce(nullif(${owners.name}, ''), ${owners.email})`,
       })
       .from(ownerInvites)
       .innerJoin(stores, eq(stores.id, ownerInvites.storeId))
-      .innerJoin(owners, eq(owners.id, ownerInvites.invitedBy))
+      .leftJoin(owners, eq(owners.id, ownerInvites.invitedBy))
       .where(
         and(
           eq(ownerInvites.tokenHash, this.crypto.sha256(token)),
@@ -339,11 +364,31 @@ export class TeamService {
     ownerId: string,
     ctx: RequestContext,
   ) {
-    // Someone who became an owner of the café meanwhile keeps that role.
-    await tx
-      .insert(storeMembers)
-      .values({ storeId: invite.storeId, ownerId, role: invite.role, invitedBy: invite.invitedBy })
-      .onConflictDoNothing();
+    if (invite.role === 'owner') {
+      // The café's own owner invite: its first owner is primary, and a manager becomes an owner.
+      const [primary] = await tx
+        .select({ ownerId: storeMembers.ownerId })
+        .from(storeMembers)
+        .where(and(eq(storeMembers.storeId, invite.storeId), eq(storeMembers.isPrimary, true)));
+      await tx
+        .insert(storeMembers)
+        .values({ storeId: invite.storeId, ownerId, role: 'owner', isPrimary: !primary })
+        .onConflictDoUpdate({
+          target: [storeMembers.storeId, storeMembers.ownerId],
+          set: { role: 'owner', isPrimary: !primary },
+        });
+    } else {
+      // Someone who became an owner of the café meanwhile keeps that role.
+      await tx
+        .insert(storeMembers)
+        .values({
+          storeId: invite.storeId,
+          ownerId,
+          role: invite.role,
+          invitedBy: invite.invitedBy,
+        })
+        .onConflictDoNothing();
+    }
     await recordEvent(tx, ownerId, 'owner.invite_accepted', ctx);
   }
 

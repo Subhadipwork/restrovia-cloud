@@ -126,23 +126,23 @@ Resending replaces the token and expiry in the same row, so the old link stops w
 All under `/api/owner/stores/:storeId/team`, behind `OwnerGuard`, `StoreMemberGuard` and
 `StoreOwnerOnlyGuard`.
 
-| Route                          | Does                                                                                                  |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `GET team`                     | Members (name, email, role, added, last sign-in, "you") and open invites (email, invited by, expires) |
-| `POST team/invites { email }`  | Invites a manager; the link lasts 7 days                                                              |
-| `POST team/invites/:id/resend` | New link; the old one stops working                                                                   |
-| `DELETE team/invites/:id`      | Cancels an invite                                                                                     |
-| `DELETE team/members/:ownerId` | Removes a manager; 403 `cannot_remove_owner` for an owner                                             |
+| Route                          | Does                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `GET team`                     | Members (name, email, role, added, last sign-in, "you") and open manager invites (email, invited by, expires) |
+| `POST team/invites { email }`  | Invites a manager; the link lasts 7 days                                                                      |
+| `POST team/invites/:id/resend` | New link; the old one stops working                                                                           |
+| `DELETE team/invites/:id`      | Cancels an invite                                                                                             |
+| `DELETE team/members/:ownerId` | Removes a manager; 403 `cannot_remove_owner` for an owner                                                     |
 
 Errors and limits:
 
-| Case                                                                   | Answer                        |
-| ---------------------------------------------------------------------- | ----------------------------- |
-| Email already a member of the café                                     | 409 `already_member`          |
-| Open invite for that email                                             | 409 `invite_pending` (resend) |
-| More than 10 new invites for the café in 24 h, cancelled ones included | 429 `invite_limit`            |
-| A sixth email for one invite                                           | 429 `invite_limit`            |
-| Resend within a minute of the last email                               | 429 `resend_too_soon`         |
+| Case                                                                           | Answer                        |
+| ------------------------------------------------------------------------------ | ----------------------------- |
+| Email already a member of the café                                             | 409 `already_member`          |
+| Open invite for that email                                                     | 409 `invite_pending` (resend) |
+| More than 10 new manager invites for the café in 24 h, cancelled ones included | 429 `invite_limit`            |
+| A sixth email for one invite                                                   | 429 `invite_limit`            |
+| Resend within a minute of the last email                                       | 429 `resend_too_soon`         |
 
 Every change is a security event on the acting owner: `owner.manager_invited`,
 `owner.invite_resent`, `owner.invite_cancelled`, `owner.manager_removed`. The removed manager gets
@@ -163,8 +163,16 @@ The email links to `/join?token=…`, a new page.
 - An existing account must be signed in with the invited email. Otherwise 403 `wrong_account`, and
   the page says which email the invite was sent to (masked, for example `ra***@gmail.com`).
 - An expired, used, cancelled or unknown link answers 400 `invite_invalid` on every route.
-- Accepting marks the invite accepted, adds the `manager` membership, and records
-  `owner.invite_accepted` (plus `owner.created` and `owner.account_setup` for a new account).
+- Accepting marks the invite accepted, adds the membership, and records `owner.invite_accepted`
+  (plus `owner.created` and `owner.account_setup` for a new account).
+- **Owner invite from the POS** (`OwnerAccountService`): registration emails the café's address an
+  invite with role `owner` and no inviter (`invited_by` null), and the POS can send a new one
+  (`POST /api/pos/owner-invite`) while the café has no owner: once a minute, 10 a day, apart from
+  manager invites, which Team lists alone. `GET /api/pos/email-preferences` answers
+  `owner_account` (`active`, `invited` with its email and expiry, or `none`). Accepting makes the
+  person an owner, primary when the café has none. If they are signed in and already own a café
+  that looks like this one, `accept` first asks the same-café question (section 5.1) and takes
+  `move_into_store_id` or `separate` the same way.
 - New password rules, session and cookie come from `OwnerAuthService`, the same code as
   `acceptInvite`; nothing is copied.
 - Every route needs the `X-Restrovia-Owner` header and is throttled by IP.
@@ -198,7 +206,16 @@ back. Only paths that start with a single `/` are followed; anything else goes t
   comes from `owner.link_failed` events, so it works across API instances. The route is also
   throttled by IP.
 - The code row is locked while it is claimed, so of two people racing for one code only one wins.
-- Returns `{ store_id, name, was_manager }`, and the portal opens that café.
+- **Same café on a new computer.** When no one owns the café yet and it looks like a live café the
+  person owns (the same email, phone, name and address, or name, or the café its POS data came
+  from, `suggested_store_id`), the code is left unused and the answer is 409 `same_cafe` with
+  `store` and `cafes`. The portal asks "Is this _My Cafe_ on a new computer?" and sends the code
+  again with `move_into_store_id` (one of those cafés) or `separate: true`. Moving it in is the
+  admin merge (`StoreMergeService`; see `docs/LICENSING.md`, "Moving a POS to its store"), audited
+  as `store.merged` with `via: pos_code` and recorded as `owner.cafe_moved_in`. A café not in the
+  list answers 404 `cafe_not_found`, and a merge the plan refuses (`device_limit`,
+  `target_over_limit`) leaves the code unused.
+- Returns `{ store_id, name, was_manager, moved_in }`, and the portal opens that café.
 
 ### 5.2 Screens
 

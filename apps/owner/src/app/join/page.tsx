@@ -9,18 +9,29 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AuthCard, FormError, NewPasswordHint, PasswordInput } from '@/features/auth/auth-card';
 import { OWNER_QUERY_KEY, useOwner } from '@/features/auth/use-owner';
+import {
+  moveError,
+  SameCafeChoice,
+  sameCafeQuestion,
+  type SameCafeAnswer,
+  type SameCafeQuestion,
+} from '@/features/stores/same-cafe';
 import { errorMessage, ownerApi } from '@/lib/api-client';
 
 type Preview = {
   store_name: string;
-  invited_by: string;
+  /** Null for the owner invite the café's POS sent at sign up. */
+  invited_by: string | null;
   email: string;
   role: 'manager' | 'owner';
   expires_at: string;
   account: 'new' | 'existing';
 };
 
-/** Opened from the email an owner sends to invite a manager to their café. */
+/**
+ * Opened from an invite email: an owner inviting a manager, or a café's POS inviting the café's
+ * email to set up its owner account.
+ */
 function Join() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -28,6 +39,7 @@ function Join() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [question, setQuestion] = useState<SameCafeQuestion | null>(null);
   const preview = useQuery({
     queryKey: ['owner', 'invite', token],
     queryFn: () => ownerApi<Preview>('/invites/preview', { method: 'POST', body: { token } }),
@@ -51,10 +63,21 @@ function Join() {
     onError: (err) => setError(errorMessage(err)),
   });
   const accept = useMutation({
-    mutationFn: () =>
-      ownerApi<{ store_id: string }>('/invites/accept', { method: 'POST', body: { token } }),
+    mutationFn: (answer?: SameCafeAnswer) =>
+      ownerApi<{ store_id: string }>('/invites/accept', {
+        method: 'POST',
+        body: { token, ...answer },
+      }),
     onSuccess: (r) => openCafe(r.store_id),
-    onError: (err) => setError(errorMessage(err)),
+    onError: (err, answer) => {
+      const asked = sameCafeQuestion(err);
+      if (asked) return setQuestion(asked);
+      const cafe =
+        answer && 'move_into_store_id' in answer
+          ? question?.cafes.find((c) => c.store_id === answer.move_into_store_id)
+          : undefined;
+      setError(cafe ? moveError(err, cafe.name) : errorMessage(err));
+    },
   });
   const here = `/join?token=${token}`;
   const signInHref = `/sign-in?next=${encodeURIComponent(here)}`;
@@ -92,7 +115,15 @@ function Join() {
 
   const invite = preview.data;
   const role = invite.role === 'manager' ? 'a manager' : 'an owner';
-  const intro = (
+  const fromPos = invite.invited_by === null;
+  const title = fromPos ? 'Set up your owner account' : `Join ${invite.store_name}`;
+  const intro = fromPos ? (
+    <>
+      <strong>{invite.store_name}</strong> was set up on Restrovia POS with{' '}
+      <strong>{invite.email}</strong>. Your owner account shows the café’s sales and orders online,
+      and gets the café back if its computer is ever replaced.
+    </>
+  ) : (
     <>
       {invite.invited_by} invited <strong>{invite.email}</strong> to see{' '}
       <strong>{invite.store_name}</strong> on Restrovia as {role}.
@@ -102,7 +133,7 @@ function Join() {
   if (invite.account === 'new' && !signedIn) {
     return (
       <AuthCard
-        title={`Join ${invite.store_name}`}
+        title={title}
         description={<>{intro} Choose your name and a password. You’ll sign in with this email.</>}
       >
         <form
@@ -141,7 +172,11 @@ function Join() {
             size="lg"
             disabled={createAccount.isPending || !name.trim() || password.length < 8}
           >
-            {createAccount.isPending ? 'Saving…' : 'Join the café'}
+            {createAccount.isPending
+              ? 'Saving…'
+              : fromPos
+                ? 'Set up my owner account'
+                : 'Join the café'}
           </Button>
         </form>
       </AuthCard>
@@ -150,7 +185,7 @@ function Join() {
 
   if (me.isPending) {
     return (
-      <AuthCard title={`Join ${invite.store_name}`} description={intro}>
+      <AuthCard title={title} description={intro}>
         <Skeleton className="h-10" role="status" aria-label="Checking your sign-in" />
       </AuthCard>
     );
@@ -159,7 +194,7 @@ function Join() {
   if (!signedIn) {
     return (
       <AuthCard
-        title={`Join ${invite.store_name}`}
+        title={title}
         description={<>{intro} Sign in with that email to accept.</>}
       >
         <Button size="lg" className="w-full" onClick={() => router.push(signInHref)}>
@@ -197,8 +232,26 @@ function Join() {
     );
   }
 
+  if (question) {
+    return (
+      <AuthCard
+        title={`Is this ${question.cafes.length === 1 ? question.cafes[0].name : 'one of your cafés'} on a new computer?`}
+      >
+        <SameCafeChoice
+          question={question}
+          pending={accept.isPending}
+          error={error}
+          onAnswer={(answer) => {
+            setError('');
+            accept.mutate(answer);
+          }}
+        />
+      </AuthCard>
+    );
+  }
+
   return (
-    <AuthCard title={`Join ${invite.store_name}`} description={intro}>
+    <AuthCard title={title} description={intro}>
       <div className="flex flex-col gap-4">
         <FormError message={error} />
         <Button
@@ -206,7 +259,7 @@ function Join() {
           disabled={accept.isPending}
           onClick={() => {
             setError('');
-            accept.mutate();
+            accept.mutate(undefined);
           }}
         >
           {accept.isPending ? 'Accepting…' : 'Accept the invite'}

@@ -42,6 +42,7 @@ import { IngestService } from '../ingest/ingest.service.js';
 import { HeartbeatService } from './heartbeat.service.js';
 import { DeviceLinkService } from './device-link.service.js';
 import { LicensingService } from './licensing.service.js';
+import { OwnerAccountService } from './owner-account.service.js';
 import { PairingService } from './pairing.service.js';
 import {
   CurrentDevice,
@@ -87,6 +88,7 @@ export class PosController {
     private readonly licensing: LicensingService,
     private readonly storeEmail: StoreEmailService,
     private readonly deviceLinks: DeviceLinkService,
+    private readonly ownerAccount: OwnerAccountService,
   ) {}
 
   @Post('register')
@@ -213,8 +215,20 @@ export class PosController {
   /** The store's email and what it agreed to receive, shown on the POS cloud account card. */
   @Get('email-preferences')
   @UseGuards(PosSignatureGuard)
-  emailPreferences(@CurrentDevice() device: PosDevice) {
-    return this.storeEmail.preferences(device.storeId);
+  async emailPreferences(@CurrentDevice() device: PosDevice) {
+    return {
+      ...(await this.storeEmail.preferences(device.storeId)),
+      owner_account: await this.ownerAccount.status(device.storeId),
+    };
+  }
+
+  /** Emails the store's address an invite to set up the café's owner account, while it has none. */
+  @Post('owner-invite')
+  @HttpCode(200)
+  @UseGuards(PosSignatureGuard, ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
+  ownerInvite(@CurrentDevice() device: PosDevice) {
+    return this.ownerAccount.invite(device.storeId);
   }
 
   /** Emails the store a link to confirm its address; the POS shows the answer as the new status. */

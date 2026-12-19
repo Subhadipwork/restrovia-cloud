@@ -4,6 +4,7 @@ import { TRIAL_DAYS, type PosRegisterBody, type PosRegisterResponse } from '@res
 import { CryptoService } from '../crypto/crypto.service.js';
 import { DB, type Database } from '../db/database.module.js';
 import { posDevices, stores, subscriptions } from '../db/schema/index.js';
+import { OwnerAccountService } from './owner-account.service.js';
 import { clean, storeDetailsFrom } from './store-details.js';
 import { shareEarlierTrial } from './trial-guard.js';
 
@@ -17,6 +18,7 @@ export class RegisterService {
   constructor(
     @Inject(DB) private readonly db: Database,
     private readonly crypto: CryptoService,
+    private readonly ownerAccount: OwnerAccountService,
   ) {}
 
   /**
@@ -44,13 +46,17 @@ export class RegisterService {
 
     const apiKey = this.crypto.randomToken(32);
 
+    let created: PosRegisterResponse;
     try {
-      return await this.createStore(body, apiKey, ip);
+      created = await this.createStore(body, apiKey, ip);
     } catch (err) {
       // Two simultaneous first registrations from one install: the loser returns the winner's ids.
       if (isUniqueViolation(err)) return this.register(body, ip);
       throw err;
     }
+    // Best effort, and only when setup gave an email: the POS can send it again from Settings.
+    await this.ownerAccount.invite(created.store_id).catch(() => undefined);
+    return created;
   }
 
   private createStore(
