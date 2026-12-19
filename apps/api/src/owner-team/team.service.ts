@@ -366,16 +366,18 @@ export class TeamService {
   ) {
     if (invite.role === 'owner') {
       // The café's own owner invite: its first owner is primary, and a manager becomes an owner.
+      // A primary owner who linked the café by code first stays primary.
       const [primary] = await tx
         .select({ ownerId: storeMembers.ownerId })
         .from(storeMembers)
         .where(and(eq(storeMembers.storeId, invite.storeId), eq(storeMembers.isPrimary, true)));
+      const isPrimary = !primary || primary.ownerId === ownerId;
       await tx
         .insert(storeMembers)
-        .values({ storeId: invite.storeId, ownerId, role: 'owner', isPrimary: !primary })
+        .values({ storeId: invite.storeId, ownerId, role: 'owner', isPrimary })
         .onConflictDoUpdate({
           target: [storeMembers.storeId, storeMembers.ownerId],
-          set: { role: 'owner', isPrimary: !primary },
+          set: { role: 'owner', isPrimary },
         });
     } else {
       // Someone who became an owner of the café meanwhile keeps that role.
