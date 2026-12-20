@@ -1,0 +1,1 @@
+ALTER TABLE "table_qr_snapshots" ADD COLUMN "location" jsonb;

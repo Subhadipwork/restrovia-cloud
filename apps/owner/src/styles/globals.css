@@ -649,3 +649,8 @@
     display: none !important;
   }
 }
+
+/* Location check map: darken the OpenStreetMap tiles in dark mode. */
+.dark .location-map .leaflet-tile {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}

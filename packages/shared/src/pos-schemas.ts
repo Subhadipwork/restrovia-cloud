@@ -249,6 +249,29 @@ export const tableQrLoyaltySchema = z.object({
 });
 export type TableQrLoyalty = z.infer<typeof tableQrLoyaltySchema>;
 
+/** Distances a café can choose for Location check, in metres (restrovia-pos shared/restrovia-location-check.ts). */
+export const LOCATION_RADII = [100, 200, 300, 500, 1000] as const;
+
+/**
+ * Location check: Table QR orders from a phone outside the café are refused. The POS checks it
+ * again; `unsure` says what happens to an order with no location or a vague one.
+ */
+export const tableQrLocationSchema = z
+  .object({
+    enabled: z.boolean(),
+    lat: z.number().min(-90).max(90).nullable(),
+    lng: z.number().min(-180).max(180).nullable(),
+    radius_m: z.literal(LOCATION_RADII),
+    unsure: z.enum(['staff', 'refuse']),
+  })
+  .refine((l) => (l.lat === null) === (l.lng === null), {
+    message: 'Set both the latitude and the longitude, or neither',
+  })
+  .refine((l) => !l.enabled || l.lat !== null, {
+    message: 'Set the café’s location before switching the check on',
+  });
+export type TableQrLocation = z.infer<typeof tableQrLocationSchema>;
+
 /** Payload of a `table_qr.snapshot` event (entity_type `table_qr`): the POS's tables and QR codes. */
 export const posTableQrSnapshotSchema = z.object({
   version: z.literal(1),
@@ -259,6 +282,8 @@ export const posTableQrSnapshotSchema = z.object({
     connection: z.string().max(40),
     ordering: z.string().max(20),
     domain: z.string().max(253).nullable(),
+    /** The ordering server passes guests' locations on; older servers and POS versions don't say. */
+    location_check: z.boolean().optional(),
   }),
   tables: z
     .array(
@@ -295,6 +320,8 @@ export const posTableQrSnapshotSchema = z.object({
   rules: z.object({ only_tables_in_use: z.boolean() }).optional().catch(undefined),
   /** The loyalty card; POS versions before it don't send it. */
   loyalty: tableQrLoyaltySchema.optional().catch(undefined),
+  /** Location check; POS versions before it don't send it. */
+  location: tableQrLocationSchema.optional().catch(undefined),
 });
 export type PosTableQrSnapshot = z.infer<typeof posTableQrSnapshotSchema>;
 
@@ -333,6 +360,7 @@ export const tableQrActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rules'), only_tables_in_use: z.boolean() }),
   z.object({ type: z.literal('connect') }),
   z.object({ type: z.literal('loyalty'), programme: loyaltyProgrammeSchema }),
+  z.object({ type: z.literal('location'), location: tableQrLocationSchema }),
 ]);
 export type TableQrAction = z.infer<typeof tableQrActionSchema>;
 

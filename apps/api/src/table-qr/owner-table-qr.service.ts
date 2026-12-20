@@ -32,6 +32,7 @@ const OWNER_ONLY = new Set<TableQrAction['type']>([
   'ordering',
   'rules',
   'loyalty',
+  'location',
 ]);
 const SHOWN_WAITING = new Set<TableQrAction['type']>([
   'connect',
@@ -112,6 +113,7 @@ export class OwnerTableQrService {
       ordering: row.ordering,
       rules: row.rules,
       loyalty: row.loyalty,
+      location: row.location,
       tables: row.tables.map((t) => ({ ...t, active: t.active ?? true })),
       codes: row.codes.map(({ has_link: _hasLink, ...code }) => ({
         ...code,

@@ -228,6 +228,7 @@ export class IngestService {
       ...(snapshot.data.ordering && { ordering: snapshot.data.ordering }),
       ...(snapshot.data.rules && { rules: snapshot.data.rules }),
       ...(snapshot.data.loyalty && { loyalty: snapshot.data.loyalty }),
+      ...(snapshot.data.location && { location: snapshot.data.location }),
       posGeneratedAt: generatedAt,
       syncedAt: new Date(),
     };

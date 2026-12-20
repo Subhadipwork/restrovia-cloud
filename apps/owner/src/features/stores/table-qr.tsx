@@ -59,7 +59,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError, errorMessage, ownerApi } from '@/lib/api-client';
 import { timeAgo } from '@/lib/display';
 import { cn } from '@/lib/utils';
-import type { TableQrAction, TableQrOrdering } from '@restrovia/shared';
+import type { TableQrAction, TableQrLocation, TableQrOrdering } from '@restrovia/shared';
 import {
   CARD_SIZES,
   cardPng,
@@ -112,6 +112,7 @@ import {
   useQrStyle,
   type QrStyle
 } from './qr-style';
+import { LocationCheckCard } from './location-check';
 import { MenuDesignCard } from './menu-design';
 import { LOGO, readImage, TablePageEditor, type TablePage, type TablePagePart } from './table-page';
 import {
@@ -158,11 +159,17 @@ type Overview = {
       synced: true;
       synced_at: string;
       store_name: string;
-      gateway: { connection: string; ordering: string; domain: string | null };
+      gateway: {
+        connection: string;
+        ordering: string;
+        domain: string | null;
+        location_check?: boolean;
+      };
       design: { header?: string; footer?: string; accent?: string; wifi?: string; logo?: string };
       page?: Partial<TablePage> | null;
       ordering?: TableQrOrdering | null;
       rules?: TableQrRules | null;
+      location?: TableQrLocation | null;
       tables: PortalTable[];
       codes: Code[];
     }
@@ -1072,6 +1079,8 @@ function describe(action: TableQrAction, tables: Map<string, PortalTable>): stri
       return 'Card design';
     case 'loyalty':
       return 'Loyalty card';
+    case 'location':
+      return 'Location check';
     default:
       return 'A code';
   }
@@ -1919,6 +1928,14 @@ export function TableQrOrderingScreen({ storeId }: { storeId: string }) {
             canEdit={data.addon && data.role === 'owner'}
             saving={saving}
             onSave={(actions) => send(actions, 'Ordering sent to the POS')}
+          />
+          <LocationCheckCard
+            key={`location-${data.synced_at}`}
+            stored={data.location}
+            gatewayReady={data.gateway.location_check === true}
+            canEdit={data.addon && data.role === 'owner'}
+            saving={saving}
+            onSave={(actions) => send(actions, 'Location check sent to the POS')}
           />
           <MenuDesignCard
             key={`menu-design-${data.synced_at}`}
