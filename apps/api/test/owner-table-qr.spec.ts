@@ -455,6 +455,55 @@ describe('Outlet → Table QR in the owner portal', () => {
     expect(res.body).toMatchObject({ synced: true, loyalty: null });
   });
 
+  it('shows Location check and lets only owners change it', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await allowTableQr(pos.storeId);
+    const location = {
+      enabled: true,
+      lat: 22.552672,
+      lng: 88.352885,
+      radius_m: 300,
+      unsure: 'staff',
+    };
+    const gateway = { connection: 'connected', ordering: 'on', domain: null, location_check: true };
+    await send(pos, snapshot(new Date(), { location, gateway }));
+    const owner = await ownerOf(pos.storeId);
+    let res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ location, gateway: { location_check: true } });
+
+    const post = (agent: ReturnType<typeof request.agent>, actions: unknown[]) =>
+      agent.post(`/api/owner/stores/${pos.storeId}/table-qr/changes`).set(CSRF).send({ actions });
+    const change = [
+      { type: 'location', location: { ...location, radius_m: 500, unsure: 'refuse' } },
+    ];
+    await post(await ownerOf(pos.storeId, 'manager'), change).expect(403);
+    for (const bad of [
+      { ...location, radius_m: 250 },
+      { ...location, unsure: 'maybe' },
+      { ...location, lat: null, lng: null },
+      { ...location, lng: null },
+      { ...location, lat: 91 },
+    ]) {
+      await post(owner, [{ type: 'location', location: bad }]).expect(400);
+    }
+    await post(owner, change).expect(201);
+    expect((await takeCommand(pos)).payload.actions).toEqual(change);
+    const off = { ...location, enabled: false, lat: null, lng: null };
+    await post(owner, [{ type: 'location', location: off }]).expect(201);
+
+    await send(pos, snapshot(new Date(Date.now() + 60_000)));
+    res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body.location).toEqual(location);
+  });
+
+  it('keeps a snapshot whose Location check it cannot read', async () => {
+    const pos = (await registerPos(app)) as Pos;
+    await send(pos, snapshot(new Date(), { location: { enabled: true, lat: null, lng: null } }));
+    const owner = await ownerOf(pos.storeId);
+    const res = await owner.get(`/api/owner/stores/${pos.storeId}/table-qr`).expect(200);
+    expect(res.body).toMatchObject({ synced: true, location: null });
+  });
+
   it('refuses changes before the POS has sent Table QR', async () => {
     const pos = (await registerPos(app)) as Pos;
     await allowTableQr(pos.storeId);
